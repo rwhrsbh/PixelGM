@@ -1190,7 +1190,14 @@ fn bubbles(
     let hearer = on_screen(game.world.player.x, game.world.player.y);
     let cell = (TILE as i32 * crate::scene::PX) as f32;
     let head = |who: &str| actors.iter().find(|(a, _)| a.id == who).map(|(_, t)| t.translation).or_else(|| allies.iter().find(|(a, _)| a.id == who).map(|(_, t)| t.translation));
-    for (who, text) in std::mem::take(&mut table.bubbles) {
+    // Of several lines one speaker says in the same moment only the last is shown: the
+    // bubbles already up are taken down at the end of the frame, not before the next is made.
+    let mut said = std::mem::take(&mut table.bubbles);
+    let mut seen_speakers = std::collections::HashSet::new();
+    said.reverse();
+    said.retain(|(who, _)| seen_speakers.insert(who.clone()));
+    said.reverse();
+    for (who, text) in said {
         let Some(at) = head(&who) else { continue };
         // One bubble a speaker.
         for (entity, bubble, _, _) in &shown {
@@ -1216,7 +1223,10 @@ fn bubbles(
             });
     }
     let clicked = mouse.just_pressed(MouseButton::Left).then(|| crate::view::map_under_cursor(&window, &frame)).flatten().map(|p| Vec2::new(p.x - CANVAS.x as f32 / 2.0, CANVAS.y as f32 / 2.0 - p.y));
-    for (entity, mut bubble, mut transform, mut visibility) in &mut shown {
+    // Where each bubble wants to be, over its speaker; set once those close together are
+    // moved apart.
+    let mut wanted_at: Vec<(Entity, Vec3, Vec2)> = Vec::new();
+    for (entity, mut bubble, transform, mut visibility) in &mut shown {
         bubble.age += time.delta_secs();
         if bubble.age > BUBBLE_SECONDS {
             commands.entity(entity).try_despawn();
@@ -1236,14 +1246,16 @@ fn bubbles(
         }
         if let Some(at) = head(&bubble.who) {
             let wanted = Vec3::new(at.x.round(), (at.y + 46.0 + bubble.size.y / 2.0).round(), 1.88);
-            if transform.translation != wanted {
-                transform.translation = wanted;
-            }
+            let mut wanted = Some(wanted);
             // Heard whole nearby, blurred further off, not at all far away.
             let heard = if master { 1.0 } else { (heard_from((at.truncate() - hearer).length() / cell) * 10.0).round() / 10.0 };
             let seen = if heard > 0.0 { Visibility::Inherited } else { Visibility::Hidden };
             if *visibility != seen {
                 *visibility = seen;
+            }
+            // A bubble not heard takes no room from the others.
+            if let Some(wanted) = wanted.take().filter(|_| heard > 0.0) {
+                wanted_at.push((entity, wanted, bubble.size));
             }
             if heard != bubble.heard {
                 bubble.heard = heard;
@@ -1262,6 +1274,25 @@ fn bubbles(
             && game.world.here().creatures.iter().any(|c| c.id == bubble.who)
         {
             *phase = Phase::Writing { near: Some(bubble.who.clone()) };
+        }
+    }
+    // Bubbles that would lie over one another are stacked: the lower one stays over its
+    // speaker, the next goes above it.
+    wanted_at.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    let mut placed: Vec<(Vec2, Vec2)> = Vec::new();
+    for (entity, mut at, size) in wanted_at {
+        loop {
+            let over = placed.iter().find(|(p, s)| (at.x - p.x).abs() < (size.x + s.x) / 2.0 + 4.0 && (at.y - p.y).abs() < (size.y + s.y) / 2.0 + 4.0);
+            match over {
+                Some((p, s)) => at.y = (p.y + (s.y + size.y) / 2.0 + 6.0).round(),
+                None => break,
+            }
+        }
+        placed.push((at.truncate(), size));
+        if let Ok((_, _, mut transform, _)) = shown.get_mut(entity)
+            && transform.translation != at
+        {
+            transform.translation = at;
         }
     }
 }

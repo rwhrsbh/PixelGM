@@ -243,6 +243,76 @@ pub fn stance(world: &World, cell: (i32, i32), facing: (i32, i32)) -> String {
     }
 }
 
+/// The place as the players see it this moment, in letters: the ground by the legend, and
+/// over it everything that stands on it — the party, the other heroes, creatures, things
+/// and the ways out; in a fight, the fighters where the fight has them. Sent with every
+/// question about the place, so that the master answers about what is on the screen.
+pub fn frame(world: &World) -> String {
+    let here = world.here();
+    let (w, h) = here.size();
+    // Marks that no ground of this place is drawn with, so that none is read as the other.
+    let mut taken: Vec<char> = here.legend.keys().copied().collect();
+    let mut pick = |choices: &[char]| {
+        let mark = choices.iter().copied().find(|c| !taken.contains(c)).unwrap_or(choices[0]);
+        taken.push(mark);
+        mark
+    };
+    let [me, hero, foe, other, thing, body, door] = [&['@', 'P'][..], &['&', 'H', 'h'], &['!', 'X', 'x'], &['?', 'C', 'c'], &['*', 'T', 't', '^'], &['+', 'B', 'b'], &['>', 'E', 'e', '<']].map(|c| pick(c));
+    let mut grid: Vec<Vec<char>> = here.map.iter().map(|row| row.chars().collect()).collect();
+    let mut put = |x: i64, y: i64, size: u8, mark: char| {
+        for dy in 0..size.max(1) as i64 {
+            for dx in 0..size.max(1) as i64 {
+                let (cx, cy) = (x + dx, y + dy);
+                if cx >= 0 && cy >= 0 && (cy as usize) < grid.len() && (cx as usize) < grid[cy as usize].len() {
+                    grid[cy as usize][cx as usize] = mark;
+                }
+            }
+        }
+    };
+    for exit in &here.exits {
+        put(exit.x as i64, exit.y as i64, 1, door);
+    }
+    for prop in &here.props {
+        put(prop.x as i64, prop.y as i64, prop.size, if prop.body.is_some() { body } else { thing });
+    }
+    let fight = world.fight.as_ref().filter(|_| world.fight_here());
+    let (x, y) = world.player.cell();
+    match fight {
+        Some(fight) => {
+            let acting = fight.actor().id.clone();
+            for c in fight.combatants.iter().filter(|c| !c.dead) {
+                let mark = if c.id == acting && c.side == rules::Side::Party { me } else if c.side == rules::Side::Party { hero } else { foe };
+                put(c.x as i64, c.y as i64, c.size, mark);
+            }
+            // Creatures that stay out of the fight are where they stood.
+            for creature in here.creatures.iter().filter(|c| fight.index_of(&c.id).is_none()) {
+                put(creature.x as i64, creature.y as i64, creature.size, other);
+            }
+        }
+        None => {
+            for creature in &here.creatures {
+                put(creature.x as i64, creature.y as i64, creature.size, if creature.attitude == Attitude::Hostile { foe } else { other });
+            }
+            for (index, _) in world.party.iter().enumerate().filter(|(i, h)| !h.dead && world.takes_part(*i)) {
+                let (hx, hy) = world.hero_cell(index);
+                put(hx as i64, hy as i64, 1, hero);
+            }
+            put(x as i64, y as i64, 1, me);
+        }
+    }
+    let mut text = String::new();
+    let you = if fight.is_some() { format!("{me} the fighter whose turn it is (if a hero's), {hero} the party's other fighters, {foe} enemies in the fight") } else { format!("{me} the party, {hero} another hero, {foe} a hostile creature") };
+    let _ = writeln!(text, "MAP of this place as the players see it now (x across, y down). The two lines above it count x, the number before each row is y. Over the ground: {you}, {other} any other creature, {thing} a thing, {body} a body, {door} a way out; what stands on a cell hides the ground under it, which the lists above tell:");
+    let _ = writeln!(text, "      {}", (0..w).map(|c| if c % 10 == 0 { char::from_digit((c / 10) as u32, 10).unwrap_or(' ') } else { ' ' }).collect::<String>());
+    let _ = writeln!(text, "      {}", (0..w).map(|c| char::from_digit((c % 10) as u32, 10).unwrap_or(' ')).collect::<String>());
+    for (row, line) in grid.iter().enumerate().take(h) {
+        let _ = writeln!(text, "  {row:>2}  {}", line.iter().collect::<String>());
+    }
+    let legend: Vec<String> = here.legend.iter().map(|(c, id)| format!("{c} {id}{}", if world.tiles.get(id).is_some_and(|t| t.walkable) { "" } else { " (solid)" })).collect();
+    let _ = writeln!(text, "LEGEND: {}", legend.join(", "));
+    text
+}
+
 fn attitude_word(attitude: Attitude) -> &'static str {
     match attitude {
         Attitude::Friendly => "friendly",
@@ -369,16 +439,9 @@ fn situation(world: &World, recent: std::ops::RangeFrom<usize>) -> String {
     }
     let around: Vec<String> = ways.iter().map(|(name, dx, dy)| format!("{name} {}", cell_words(x + dx, y + dy))).collect();
     let _ = writeln!(text, "AROUND the party: {}.", around.join("; "));
-    // The map itself, so that walls between the party and anything are known.
-    let _ = writeln!(text, "MAP of this place (x across, y down; the party is @). The two lines above it count x, the number before each row is y:");
-    let _ = writeln!(text, "      {}", (0..here_w).map(|c| if c % 10 == 0 { char::from_digit((c / 10) as u32, 10).unwrap_or(' ') } else { ' ' }).collect::<String>());
-    let _ = writeln!(text, "      {}", (0..here_w).map(|c| char::from_digit((c % 10) as u32, 10).unwrap_or(' ')).collect::<String>());
-    for (row, line) in here.map.iter().enumerate() {
-        let shown: String = line.chars().enumerate().map(|(col, c)| if (col as i32, row as i32) == (x, y) { '@' } else { c }).collect();
-        let _ = writeln!(text, "  {row:>2}  {shown}");
-    }
-    let legend: Vec<String> = here.legend.iter().map(|(c, id)| format!("{c} {id}{}", if world.tiles.get(id).is_some_and(|t| t.walkable) { "" } else { " (solid)" })).collect();
-    let _ = writeln!(text, "LEGEND: {}", legend.join(", "));
+    // The map itself, as the players see it now: the walls between the party and anything,
+    // and who and what stands where.
+    text.push_str(&frame(world));
     // How far everything is on foot, around walls.
     let start = (x.clamp(0, here_w as i32 - 1) as usize, y.clamp(0, here_h as i32 - 1) as usize);
     let far = crate::path::steps(start, |(cx, cy)| here.blocked(cx as i32, cy as i32, &world.tiles));
@@ -617,6 +680,8 @@ HOW THE GAME MASTER RUNS THIS GAME (the game's own rules for the master):
 
 THE PARTY: {party}
 
+WHERE THEY ARE NOW, \"{place}\":
+{frame}
 WHAT HAPPENED, IN THE MASTER'S WORDS:
 {question}
 
@@ -624,6 +689,8 @@ Answer with this JSON object: {{\"answer\": \"…\"}}",
         guide = play_prompt(world),
         party = world.party.iter().map(|h| format!("{} (level {} {} {}, {}/{} HP, AC {})", h.name, h.level, h.race, h.class, h.hp, h.max_hp, h.ac())).collect::<Vec<_>>().join("; "),
         question = question.trim(),
+        place = world.here().name,
+        frame = frame(world),
     )
 }
 
@@ -760,6 +827,8 @@ pub fn chatter(world: &World) -> String {
     for threat in world.threats.iter().filter(|t| !t.rumour.is_empty()) {
         let _ = writeln!(text, "A rumour going round: {}", threat.rumour);
     }
+    // Where everyone stands, so that what is said fits who is near whom.
+    text.push_str(&frame(world));
     let recent: Vec<&str> = world.story.log.iter().rev().take(3).map(|l| l.text.as_str()).collect();
     for line in recent.into_iter().rev() {
         let _ = writeln!(text, "Lately: {}", line.chars().take(240).collect::<String>());
@@ -1008,6 +1077,29 @@ mod tests {
     fn test_world() -> World {
         let draft: WorldDraft = serde_json::from_str(&fake::world("test")).unwrap();
         build_world(&draft, "test", "Russian").unwrap().0
+    }
+
+    #[test]
+    fn the_map_shows_who_and_what_stands_where() {
+        let mut world = test_world();
+        let creature = world.here().creatures[0].clone();
+        let prop = world.here().props[0].clone();
+        let (px, py) = world.player.cell();
+        let text = frame(&world);
+        let cell = |x: usize, y: usize| -> char {
+            let row = text.lines().find(|l| l.trim_start().starts_with(&format!("{y}  ")) && l.starts_with(&format!("  {y:>2}  "))).unwrap();
+            row.chars().nth(6 + x).unwrap()
+        };
+        assert_eq!(cell(px as usize, py as usize), '@');
+        // This place draws water with % and dirt with *: the marks over it are others.
+        assert!(matches!(cell(creature.x, creature.y), '?' | '!'));
+        assert!(matches!(cell(prop.x, prop.y), 'T' | 'B'));
+        // The rules adviser and the chatter see the same picture.
+        let place = world.here().name.clone();
+        assert!(ruling(&world, "book", "what now", "English").contains(&place) && ruling(&world, "book", "what now", "English").contains("MAP of this place"));
+        assert!(chatter(&world).contains("MAP of this place"));
+        world.locations.get_mut(&world.current.clone()).unwrap().creatures[0].attitude = Attitude::Hostile;
+        assert_eq!(frame(&world).lines().find(|l| l.starts_with(&format!("  {:>2}  ", creature.y))).unwrap().chars().nth(6 + creature.x), Some('!'));
     }
 
     #[test]
