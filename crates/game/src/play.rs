@@ -1885,7 +1885,7 @@ fn keys(keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&Gamepad>, game: Re
 
 fn hostile_near_token(world: &World, x: f32, y: f32) -> bool {
     let cell = ((x / TILE as f32).floor() as i32, (y / TILE as f32).floor() as i32);
-    world.hostiles().any(|c| rules::combat::distance((c.x as i32, c.y as i32), cell) <= NOTICE_CELLS)
+    world.hostiles().any(|c| rules::combat::distance((c.x as i32, c.y as i32), cell) <= world.notice_cells(NOTICE_CELLS))
 }
 
 /// Puts a telling in front of this player: at once when they are free to read, otherwise

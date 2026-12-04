@@ -196,6 +196,10 @@ pub struct Creature {
     /// How haggling moved the prices today, in hundredths.
     #[serde(default)]
     pub haggle: i8,
+    /// What this one thinks of the party, -3 (hates them) to 3 (would do anything for them):
+    /// it sways what they can talk it into and what it asks for its wares.
+    #[serde(default, skip_serializing_if = "is_zero_i8")]
+    pub regard: i8,
     /// How the master set its prices for good, in hundredths: -20 a fifth cheaper.
     #[serde(default, skip_serializing_if = "is_zero_i16")]
     pub markup: i16,
@@ -560,6 +564,10 @@ pub struct World {
     /// Something met the party on its last journey: it comes upon them where they arrive.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub road_trouble: bool,
+    /// The party moves unseen: what is hostile notices it only right beside it, and a fight
+    /// it starts from hiding catches the other side unawares.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     /// Which way the hero on this screen looks: a step along x or y. Told to the master, so
     /// that "the wall in front of me" is a cell it can name.
     #[serde(skip)]
@@ -627,6 +635,10 @@ pub struct Companion {
     /// Coins a day, paid at each dawn by the one who hired them; unpaid, they leave.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wage: u32,
+}
+
+fn is_zero_i8(n: &i8) -> bool {
+    *n == 0
 }
 
 fn is_zero_i16(n: &i16) -> bool {

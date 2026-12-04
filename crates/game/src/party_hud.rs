@@ -71,6 +71,10 @@ fn column(mut egui: EguiContexts, game: Res<Game>, session: Res<Session>, settin
         ui.with_layout(Layout::top_down(Align::Center), |ui| {
             ui.add_space(4.0);
             ui.spacing_mut().item_spacing.y = 1.0;
+            // Moving unseen: said once, over the whole party.
+            if world.hidden {
+                ui.label(RichText::new(t(T::Hidden)).color(c(BRASS_LIGHT)));
+            }
             for (i, hero) in world.party.iter().enumerate() {
                 let away = world.is_away(i);
                 let own = Some(i) == mine;

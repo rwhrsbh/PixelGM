@@ -60,7 +60,8 @@ const EFFECTS: &str = r##"EFFECTS change the world. Each is an object with "op":
   {"op": "repeat", "times": 3, "effects": [{"op": "shake", "seconds": 1}, {"op": "wait", "seconds": 10}]} — again and again; with a wait inside, a clock that ticks
   {"op": "define", "id": "collapse", "on": "enter|death|hour|var", "place": "place id", "of": "creature id", "at": 18, "var": "…", "effects": []} — a script the world keeps: run it with {"op": "script", "id": "collapse"} from an action or a plate, or let it go off by itself when the party walks into "place", when "of" dies, at the hour "at", or when "var" reaches "at"
   {"op": "script", "id": "collapse"} — a script runs now
-  {"op": "attitude", "id": "…", "attitude": "friendly|neutral|hostile"}
+  {"op": "attitude", "id": "…", "attitude": "friendly|neutral|hostile", "regard": 0} — "regard", -3 to 3, is what this one thinks of the party for good (hates them … would do anything): it adds or takes two a step from Charisma contests against it ("vs") and moves its prices; change it when the party earns it
+  {"op": "hide"} — the party moves unseen (after a stealth check that succeeds): what is hostile notices it only right beside it, and a fight it starts from hiding catches the other side unawares; {"op": "hide", "remove": true} when it is seen again
   {"op": "move", "id": "…", "x": 0, "y": 0}
   {"op": "tile", "x": 0, "y": 0, "tile": "tile_id", "to": [0, 0]} — the ground changes, anywhere on the map: one cell, or with "to" every cell from (x, y) to that far corner — a line or a block (a door opens, a bridge is laid across water, a wall falls, a pit opens, a room floods). Whether the cell can then be walked on is the tile's own: a walkable tile over water makes a crossing, a solid one closes a way. Use a tile from TILES THAT EXIST or one you draw in this answer's "tiles"
   {"op": "spawn", "kind": "prop|creature", "id": "…", "name": "…", "description": "…", "x": 0, "y": 0, "sprite": "…", "blocking": false, "attitude": "neutral", "size": 1} — a thing spawned may carry "actions" as in a place you draw (a lever's pull, a lock that "needs" its key); a creature that might fight also takes "monster" or "stats"; a prop that holds things (a chest, a crate, a purse) takes "contents": [things as in "give"], and "lock": 15 with "key": "key name" when it is locked — the game handles opening, picking and forcing it
@@ -470,6 +471,7 @@ fn situation(world: &World, recent: std::ops::RangeFrom<usize>) -> String {
         let hurt = if creature.hurt > 0 { format!(" (wounded: {} hit points lost)", creature.hurt) } else { String::new() };
         let under: Vec<&str> = world.statuses_of(&creature.id).map(|s| s.name.as_str()).collect();
         let under = if under.is_empty() { String::new() } else { format!(", under: {}", under.join(", ")) };
+        let under = if creature.regard != 0 { format!("{under}, regard for the party {:+}", creature.regard) } else { under };
         let _ = writeln!(text, "- creature {} at ({}, {}), {}{hurt}{under}: {} — {}", creature.id, creature.x, creature.y, attitude_word(creature.attitude), creature.name, creature.description);
     }
     for exit in &here.exits {
@@ -550,7 +552,7 @@ fn situation(world: &World, recent: std::ops::RangeFrom<usize>) -> String {
         let _ = writeln!(text, "No companions travel with the party; there is room for {}.", world.room_for_companions());
     }
     if !world.party.is_empty() {
-        let _ = writeln!(text, "\n\nTHE PARTY:");
+        let _ = writeln!(text, "\n\nTHE PARTY:{}", if world.hidden { " (moving unseen, hidden)" } else { "" });
         // Those who are here: a party that has split up is told about scene by scene.
         for hero in world.party.iter().enumerate().filter(|(i, _)| !world.is_away(*i) && world.hero_place(*i) == world.current).map(|(_, h)| h) {
             let state = if hero.dead { " (dead)".to_string() } else { format!(", {} of {} hit points", hero.hp, hero.max_hp) };

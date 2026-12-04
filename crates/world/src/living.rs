@@ -206,6 +206,7 @@ impl World {
             wares: Vec::new(),
             shop_day: 0,
             haggle: 0,
+            regard: 0,
             markup: 0,
             haggled: false,
             lines: Vec::new(),

@@ -453,6 +453,7 @@ texts! {
     MasterDecides: "Пусть решит мастер", "Let the master decide";
     Exhaustion: "Истощение", "Exhaustion";
     Inspired: "Вдохновение", "Inspired";
+    Hidden: "Отряд скрыт", "Hidden";
     HoursShort: "ч", "h";
     DefeatSaid: "Вся партия пала в бою. Что с нами стало?", "The whole party fell in the fight. What became of us?";
     OwnAction: "Своё действие", "Something else";
@@ -670,6 +671,9 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxAttitudeRegard: "Отношение к отряду, −3…3", "Regard for the party, −3…3";
+    FxHide: "Отряд скрывается", "The party hides";
+    FxHideRemove: "Их заметили", "They are seen";
     FxGiveAttune: "Требует настройки", "Needs attuning";
     FxGivePowerName: "Сила вещи: название", "The thing's power: name";
     FxGivePowerDescription: "Сила: описание", "Power: description";
