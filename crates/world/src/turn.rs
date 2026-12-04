@@ -424,7 +424,7 @@ impl World {
         for threat in self.threats.iter_mut().filter(|t| now >= t.due) {
             threat.told = true;
         }
-        self.story.say(Speaker::Player, said);
+        self.story.say(Speaker::Player, said.replace(crate::prompt::DEFEAT, "").trim());
         self.story.say(Speaker::Master, &draft.narration);
         notes.extend(self.apply(&effects, None));
         let mut options = read_actions(&draft.options, &mut notes);

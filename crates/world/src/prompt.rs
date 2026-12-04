@@ -258,6 +258,8 @@ pub fn frame(world: &World) -> String {
         mark
     };
     let [me, hero, foe, other, thing, body, door] = [&['@', 'P'][..], &['&', 'H', 'h'], &['!', 'X', 'x'], &['?', 'C', 'c'], &['*', 'T', 't', '^'], &['+', 'B', 'b'], &['>', 'E', 'e', '<']].map(|c| pick(c));
+    // Each hero by its number in the party, when no ground is drawn with that digit.
+    let numbered = |index: usize| char::from_digit(index as u32 + 1, 10).filter(|d| index < 9 && !here.legend.contains_key(d));
     let mut grid: Vec<Vec<char>> = here.map.iter().map(|row| row.chars().collect()).collect();
     let mut put = |x: i64, y: i64, size: u8, mark: char| {
         for dy in 0..size.max(1) as i64 {
@@ -281,7 +283,10 @@ pub fn frame(world: &World) -> String {
         Some(fight) => {
             let acting = fight.actor().id.clone();
             for c in fight.combatants.iter().filter(|c| !c.dead) {
-                let mark = if c.id == acting && c.side == rules::Side::Party { me } else if c.side == rules::Side::Party { hero } else { foe };
+                // A hero fights under the number it has in the party, so that the master knows
+                // whose fighter it is.
+                let number = c.id.strip_prefix("hero_").and_then(|n| n.parse::<usize>().ok()).and_then(numbered);
+                let mark = if c.id == acting && c.side == rules::Side::Party { me } else if c.side == rules::Side::Party { number.unwrap_or(hero) } else { foe };
                 put(c.x as i64, c.y as i64, c.size, mark);
             }
             // Creatures that stay out of the fight are where they stood.
@@ -295,13 +300,33 @@ pub fn frame(world: &World) -> String {
             }
             for (index, _) in world.party.iter().enumerate().filter(|(i, h)| !h.dead && world.takes_part(*i)) {
                 let (hx, hy) = world.hero_cell(index);
-                put(hx as i64, hy as i64, 1, hero);
+                put(hx as i64, hy as i64, 1, numbered(index).unwrap_or(hero));
             }
             put(x as i64, y as i64, 1, me);
         }
     }
     let mut text = String::new();
-    let you = if fight.is_some() { format!("{me} the fighter whose turn it is (if a hero's), {hero} the party's other fighters, {foe} enemies in the fight") } else { format!("{me} the party, {hero} another hero, {foe} a hostile creature") };
+    // Who is who: the heroes by number, and whose eyes @ is.
+    let acting_hero = match fight {
+        Some(fight) => fight.actor().id.strip_prefix("hero_").and_then(|n| n.parse::<usize>().ok()),
+        None => world.acting.or_else(|| (world.party.len() == 1).then_some(0)),
+    };
+    let names: Vec<String> = world
+        .party
+        .iter()
+        .enumerate()
+        .filter(|(i, h)| !h.dead && world.takes_part(*i))
+        .map(|(i, h)| {
+            let owner = world.owners.get(i).filter(|o| !o.is_empty()).map(|o| format!(", played by {o}")).unwrap_or_default();
+            let mark = if Some(i) == acting_hero { me } else { numbered(i).unwrap_or(hero) };
+            format!("{mark} {}{owner}", h.name)
+        })
+        .collect();
+    if !names.is_empty() {
+        let who = acting_hero.and_then(|i| world.party.get(i)).map(|h| format!(" {me} is {}, whose deed this is: IN FRONT, AROUND and the walks are counted from there.", h.name)).unwrap_or_default();
+        let _ = writeln!(text, "THE HEROES ON THE MAP: {}.{who}", names.join("; "));
+    }
+    let you = if fight.is_some() { format!("{me} the hero whose turn it is, a digit or {hero} the party's other fighters, {foe} enemies in the fight") } else { format!("{me} the hero who acts now, a digit or {hero} another hero, {foe} a hostile creature") };
     let _ = writeln!(text, "MAP of this place as the players see it now (x across, y down). The two lines above it count x, the number before each row is y. Over the ground: {you}, {other} any other creature, {thing} a thing, {body} a body, {door} a way out; what stands on a cell hides the ground under it, which the lists above tell:");
     let _ = writeln!(text, "      {}", (0..w).map(|c| if c % 10 == 0 { char::from_digit((c / 10) as u32, 10).unwrap_or(' ') } else { ' ' }).collect::<String>());
     let _ = writeln!(text, "      {}", (0..w).map(|c| char::from_digit((c % 10) as u32, 10).unwrap_or(' ')).collect::<String>());
@@ -748,10 +773,18 @@ YOUR ANSWER TO THIS WAS CHECKED BY THE GAME AND CANNOT BE PLAYED AS IT IS:
 /// already, so the master goes on from there.
 pub const GO_ON: &str = "[this choice was taken and its outcome is told above; go on from there: what follows, and new options]";
 
+/// What the player's words carry when the whole party fell in a fight and the master is to
+/// decide what became of it. Never shown to the players.
+pub const DEFEAT: &str = "[the whole party was beaten in the fight]";
+
+const DEFEAT_NOTE: &str = "THE WHOLE PARTY WAS BEATEN IN THE FIGHT: every hero lies at 0 hit points (THE PARTY shows it) and the victors stand over them. You decide what became of them, honestly by this story, these enemies and this table's difficulty — a defeat is not undone for free. They may wake captured, bound and stripped of their gear (\"take\", \"move\" or \"travel\" to where they are held), be robbed and left for dead and found by someone (a \"spawn\" who tends them), be dragged off as an offering, be ransomed or saved at a price that becomes a \"thread\"; on a hard table one of them may die (\"kill\"). Whatever you choose, show it with its effects. The game raises each living hero to 1 hit point when they come to; \"heal\" more only if someone tends them. Tell it as what happens next, then offer options from where they now are.\n\n";
+
 pub fn turn(world: &World, said: &str, near: Option<&str>) -> String {
     let beside = near.map(|id| format!(" They are standing next to \"{id}\".")).unwrap_or_default();
+    let defeat = if said.contains(DEFEAT) { DEFEAT_NOTE } else { "" };
+    let said = said.replace(DEFEAT, "");
     format!(
-        "{}\nThe party now does this: «{}»{beside}\n\nTell what happens. Offer two to four \"options\" for what the party might do next, each with its outcome already written, so that picking one needs no further question to you. Leave \"sprites\" empty unless an effect needs a sprite that does not exist. {}{}\n\nAnswer with this JSON object:\n{TURN_SHAPE}",
+        "{}\n{defeat}The party now does this: «{}»{beside}\n\nTell what happens. Offer two to four \"options\" for what the party might do next, each with its outcome already written, so that picking one needs no further question to you. Leave \"sprites\" empty unless an effect needs a sprite that does not exist. {}{}\n\nAnswer with this JSON object:\n{TURN_SHAPE}",
         situation(world, 0..),
         said.trim(),
         whispers_note(world),
@@ -1100,6 +1133,39 @@ mod tests {
         assert!(chatter(&world).contains("MAP of this place"));
         world.locations.get_mut(&world.current.clone()).unwrap().creatures[0].attitude = Attitude::Hostile;
         assert_eq!(frame(&world).lines().find(|l| l.starts_with(&format!("  {:>2}  ", creature.y))).unwrap().chars().nth(6 + creature.x), Some('!'));
+    }
+
+    #[test]
+    fn a_guest_who_acts_is_the_one_at_the_at_sign_and_the_others_are_numbered() {
+        let mut world = test_world();
+        let skills = vec!["acrobatics".to_string(), "athletics".to_string()];
+        for name in ["Bora", "Rook"] {
+            world.party.push(rules::Character::create(name, "", "human", "fighter", [15, 12, 14, 8, 10, 13], &skills, &[]).unwrap());
+        }
+        world.owners = vec!["Ann".into(), "Bob".into()];
+        // Bob stands two cells right of the host, and the host's world enters his scene.
+        let host = world.player;
+        let tile = crate::model::TILE as f32;
+        world.others.push(crate::model::Token { name: "Bob".into(), x: host.x + 2.0 * tile, y: host.y, place: String::new(), facing: (1, 0), vx: 0.0, vy: 0.0 });
+        let current = world.current.clone();
+        world.enter(&current, crate::model::Player { x: host.x + 2.0 * tile, y: host.y });
+        world.host_place = Some(current);
+        world.host_at = Some(host);
+        world.acting = Some(1);
+        let text = frame(&world);
+        let (hx, hy) = host.cell();
+        let row = |y: i32| text.lines().find(|l| l.starts_with(&format!("  {y:>2}  "))).unwrap().chars().skip(6).collect::<Vec<char>>();
+        assert_eq!(row(hy)[hx as usize + 2], '@', "{text}");
+        assert_eq!(row(hy)[hx as usize], '1', "{text}");
+        assert!(text.contains("1 Bora, played by Ann") && text.contains("@ is Rook"), "{text}");
+    }
+
+    #[test]
+    fn a_beaten_party_is_left_to_the_master_without_the_marker_shown() {
+        let world = test_world();
+        let asked = turn(&world, &format!("What became of us? {DEFEAT}"), None);
+        assert!(asked.contains("THE WHOLE PARTY WAS BEATEN") && asked.contains("«What became of us?»") && !asked.contains(DEFEAT));
+        assert!(!turn(&world, "I look around", None).contains("THE WHOLE PARTY WAS BEATEN"));
     }
 
     #[test]

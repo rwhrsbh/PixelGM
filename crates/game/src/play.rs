@@ -2952,7 +2952,7 @@ fn sheet_for(phase: &Phase, world: &World, now: u64, lang: Lang, extra: &Extra) 
             }
         }
         Phase::Writing { .. } => Sheet::Writing { table: extra.seat != SeatState::Alone, about: extra.use_for.clone() },
-        Phase::Asking { said, .. } => Sheet::Asking(extra.going_on.clone().unwrap_or_else(|| said.replace(world::prompt::GO_ON, "").trim().to_string())),
+        Phase::Asking { said, .. } => Sheet::Asking(extra.going_on.clone().unwrap_or_else(|| said.replace(world::prompt::GO_ON, "").replace(world::prompt::DEFEAT, "").trim().to_string())),
         Phase::Reading { turn } => if extra.folded { Sheet::Folded } else { Sheet::Reading(turn.clone()) },
         Phase::Refused { trouble, .. } => Sheet::Refused(trouble_text(trouble, now, lang)),
         Phase::Journal => {
