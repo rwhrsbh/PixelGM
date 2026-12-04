@@ -754,6 +754,7 @@ pub fn build_world(draft: &WorldDraft, request: &str, language: &str) -> Result<
         version: SAVE_VERSION,
         seized: Vec::new(),
         statuses: Vec::new(),
+        road_trouble: false,
         cues: Vec::new(),
         cue_seq: 0,
         travel: None,
@@ -887,6 +888,13 @@ impl World {
         self.current = to.to_string();
         self.player = Player::in_cell(x, y);
         self.happened.push(("enter".to_string(), to.to_string()));
+        // What met the party on the way comes upon it here.
+        if self.road_trouble {
+            match self.meet_on_road(&mut rules::Rng::from_clock()) {
+                Some(crate::living::Wandered::Find(what)) => self.story.say(crate::story::Speaker::Master, &what),
+                _ => {}
+            }
+        }
     }
 }
 

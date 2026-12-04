@@ -557,6 +557,9 @@ pub struct World {
     /// What has come over the heroes: bound, poisoned, cursed, asleep… by hero name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<Status>,
+    /// Something met the party on its last journey: it comes upon them where they arrive.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub road_trouble: bool,
     /// Which way the hero on this screen looks: a step along x or y. Told to the master, so
     /// that "the wall in front of me" is a cell it can name.
     #[serde(skip)]

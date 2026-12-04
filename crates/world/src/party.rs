@@ -1953,6 +1953,29 @@ mod tests {
     }
 
     #[test]
+    fn what_met_the_party_on_the_road_comes_upon_it_where_it_arrives() {
+        let mut w = world();
+        let here = w.current.clone();
+        let sprite = w.here().creatures[0].sprite.clone();
+        w.locations.get_mut(&here).unwrap().wanderers = vec![crate::model::Wanderer { monster: "wolf".into(), name: "Grey wolf".into(), sprite, description: String::new() }];
+        w.locations.get_mut(&here).unwrap().creatures.iter_mut().for_each(|c| c.attitude = Attitude::Neutral);
+        w.road_trouble = true;
+        w.travel(&here);
+        assert!(!w.road_trouble);
+        assert!(w.here().creatures.iter().any(|c| c.attitude == Attitude::Hostile && c.monster.as_deref() == Some("wolf")));
+        // A road of many hours in a dangerous land is rarely quiet.
+        let mut met = 0;
+        for _ in 0..40 {
+            let mut w = world();
+            let here = w.current.clone();
+            w.locations.get_mut(&here).unwrap().danger = 5;
+            apply(&mut w, json!([{ "op": "travel", "to": "far_town", "name": "Far Town", "hours": 24 }]));
+            met += w.road_trouble as u32;
+        }
+        assert!(met > 20, "{met}");
+    }
+
+    #[test]
     fn a_monster_comes_on_and_strikes_rather_than_standing() {
         let mut w = world();
         apply(&mut w, json!([{ "op": "attitude", "id": "cat", "attitude": "hostile" }]));

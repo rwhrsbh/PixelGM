@@ -1990,6 +1990,13 @@ impl World {
                     let hours = hours.as_f64().unwrap_or(0.0).clamp(0.0, 24.0 * 30.0);
                     let riding = self.companions.iter().any(|c| c.mount);
                     passed += (hours * 60.0 / if riding { 2.0 } else { 1.0 }) as u32;
+                    // Each four hours on the road, something may meet the party: more often
+                    // the more dangerous the land it sets out from.
+                    let danger = self.locations.get(&here).map_or(1, |l| l.danger.min(5)) as u32;
+                    let mut rng = Rng::from_clock();
+                    if (0..(hours / 4.0).ceil() as u32).any(|_| rng.die(100) <= 10 + 5 * danger) {
+                        self.road_trouble = true;
+                    }
                     let to = slug(to);
                     if !to.is_empty() && to != here {
                         let heroes: Vec<usize> = if who.is_empty() { present.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
