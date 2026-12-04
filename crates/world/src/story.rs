@@ -72,7 +72,15 @@ pub enum Effect {
     /// named, standing beside them: nothing else comes of it.
     Hand { name: String, to: String },
     /// A thing looks different from now on.
-    Describe { id: String, description: String },
+    /// A thing or creature is described anew; with the id "here", the place itself, and
+    /// with "name" it is called something else too.
+    Describe {
+        id: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        name: String,
+    },
     Attitude { id: String, attitude: Attitude },
     Move {
         id: String,
@@ -240,9 +248,13 @@ pub enum Effect {
         x: i64,
         #[serde(deserialize_with = "lenient_int")]
         y: i64,
+        #[serde(default)]
         to: String,
         #[serde(default)]
         label: String,
+        /// The way out on that cell closes instead.
+        #[serde(default)]
+        remove: bool,
     },
     /// Something worth remembering for the rest of the campaign.
     Fact { text: String },
@@ -1406,9 +1418,16 @@ impl World {
                         _ => notes.push(format!("hand: nobody here called '{to}' to hand '{name}' to")),
                     }
                 }
-                Effect::Describe { id, description } => {
+                Effect::Describe { id, description, name } => {
                     let id = resolve(id);
-                    if let Some(p) = location.props.iter_mut().find(|p| p.id == id) {
+                    if id == "here" || id == here {
+                        if !description.trim().is_empty() {
+                            location.description = description.trim().to_string();
+                        }
+                        if !name.trim().is_empty() {
+                            location.name = name.trim().to_string();
+                        }
+                    } else if let Some(p) = location.props.iter_mut().find(|p| p.id == id) {
                         p.description = description.trim().to_string();
                     } else if let Some(c) = location.creatures.iter_mut().find(|c| c.id == id) {
                         c.description = description.trim().to_string();
@@ -1507,10 +1526,16 @@ impl World {
                         location.props.push(Prop { id, name, description: description.trim().to_string(), x: wanted.0, y: wanted.1, blocking: *blocking, sprite, actions: prepared, body: None, chest, size: (*size).clamp(1, 3) as u8 });
                     }
                 }
-                Effect::Exit { x, y, to, label } => {
+                Effect::Exit { x, y, to, label, remove } => {
                     let to = slug(to);
                     let (x, y) = clamp_cell(*x, *y);
-                    if to.is_empty() || to == here {
+                    if *remove {
+                        let before = location.exits.len();
+                        location.exits.retain(|e| !((e.x, e.y) == (x, y) || (!to.is_empty() && e.to == to)));
+                        if location.exits.len() == before {
+                            notes.push(format!("exit: no way out at ({x}, {y}) to close"));
+                        }
+                    } else if to.is_empty() || to == here {
                         notes.push("exit: it leads nowhere".to_string());
                     } else if location.exit_at(x, y).is_some() {
                         notes.push(format!("exit: cell ({x}, {y}) already has an exit"));
@@ -2116,6 +2141,23 @@ mod tests {
         assert_eq!(w.here().exit_at(5, 5).map(|e| e.to.as_str()), Some("hidden_cellar"));
         assert_eq!(w.stubs["hidden_cellar"].name, "A trapdoor");
         assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn a_way_out_can_close_behind_the_party() {
+        let mut w = world();
+        w.apply(&effects(json!([{ "op": "exit", "x": 5, "y": 5, "to": "cellar" }])), None);
+        let notes = w.apply(&effects(json!([{ "op": "exit", "x": 5, "y": 5, "remove": true }, { "op": "exit", "x": 6, "y": 6, "remove": true }])), None);
+        assert!(w.here().exit_at(5, 5).is_none());
+        assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn the_place_itself_can_be_renamed_and_described_anew() {
+        let mut w = world();
+        w.apply(&effects(json!([{ "op": "describe", "id": "here", "name": "The Burnt Hall", "description": "Ash on every stone." }])), None);
+        assert_eq!(w.here().name, "The Burnt Hall");
+        assert_eq!(w.here().description, "Ash on every stone.");
     }
 
     #[test]

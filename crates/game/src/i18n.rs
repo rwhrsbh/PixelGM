@@ -668,6 +668,9 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxThisPlace: "Это место", "This place";
+    FxDescribeName: "Новое название (для места)", "New name (for the place)";
+    FxExitRemove: "Закрыть этот выход", "Close this way out";
     FxSeizeWho: "У кого (пусто — у действующих)", "From whom (empty: those acting)";
     FxSeizeWhat: "Что: всё, снаряжение или по названиям", "What: all, gear or by name";
     FxSeizeNames: "Названия, по одному в строке", "Names, one per line";

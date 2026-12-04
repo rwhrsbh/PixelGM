@@ -95,7 +95,7 @@ pub const OPS: &[Op] = &[
     Op { op: "kill", label: T::FxKill, group: 1, fields: &[f("id", T::FxKillId, Kind::Thing)] },
     Op { op: "attitude", label: T::FxAttitude, group: 1, fields: &[f("id", T::FxAttitudeId, Kind::Thing), f("attitude", T::FxAttitudeAttitude, Kind::Pick(ATTITUDES))] },
     Op { op: "fight", label: T::FxFight, group: 1, fields: &[f("with", T::FxFightWith, Kind::Thing)] },
-    Op { op: "describe", label: T::FxDescribe, group: 1, fields: &[f("id", T::FxDescribeId, Kind::Thing), f("description", T::FxDescribeDescription, Kind::Long)] },
+    Op { op: "describe", label: T::FxDescribe, group: 1, fields: &[f("id", T::FxDescribeId, Kind::Thing), f("description", T::FxDescribeDescription, Kind::Long), f("name", T::FxDescribeName, Kind::Text)] },
     Op { op: "join", label: T::FxJoin, group: 1, fields: &[f("id", T::FxJoinId, Kind::Thing)] },
     Op { op: "dismiss", label: T::FxDismiss, group: 1, fields: &[f("id", T::FxDismissId, Kind::Thing)] },
     Op { op: "edit", label: T::FxEdit, group: 1, fields: &[f("id", T::FxEditId, Kind::Thing), f("name", T::FxEditName, Kind::Text), f("size", T::FxEditSize, Kind::Number), f("ac", T::FxEditAc, Kind::Number), f("hp", T::FxEditHp, Kind::Number), f("speed", T::FxEditSpeed, Kind::Number), f("xp", T::FxEditXp, Kind::Number), f("monster", T::FxEditMonster, Kind::Text), f("blocking", T::FxEditBlocking, Kind::Bool), f("sprite", T::FxEditSprite, Kind::Text)] },
@@ -105,7 +105,7 @@ pub const OPS: &[Op] = &[
     Op { op: "mark", label: T::FxMark, group: 2, fields: &[f("cell", T::FxMarkCell, Kind::Cell), f("kind", T::FxMarkKind, Kind::Pick(MARKS))] },
     Op { op: "clean", label: T::FxClean, group: 2, fields: &[f("cell", T::FxCleanCell, Kind::Cell)] },
     Op { op: "secret", label: T::FxSecret, group: 2, fields: &[f("cell", T::FxSecretCell, Kind::Cell), f("kind", T::FxSecretKind, Kind::Pick(SECRETS)), f("dc", T::FxSecretDc, Kind::Number), f("note", T::FxSecretNote, Kind::Text)] },
-    Op { op: "exit", label: T::FxExit, group: 2, fields: &[f("cell", T::FxExitCell, Kind::Cell), f("to", T::FxExitTo, Kind::Place), f("label", T::FxExitLabel, Kind::Text)] },
+    Op { op: "exit", label: T::FxExit, group: 2, fields: &[f("cell", T::FxExitCell, Kind::Cell), f("to", T::FxExitTo, Kind::Place), f("label", T::FxExitLabel, Kind::Text), f("remove", T::FxExitRemove, Kind::Bool)] },
     Op { op: "travel", label: T::FxTravel, group: 2, fields: &[f("to", T::FxTravelTo, Kind::Place), f("name", T::FxTravelName, Kind::Text), f("description", T::FxTravelDescription, Kind::Long)] },
     Op { op: "time", label: T::FxTime, group: 3, fields: &[f("hours", T::FxTimeHours, Kind::Number)] },
     Op { op: "light", label: T::FxLight, group: 3, fields: &[f("light", T::FxLightLight, Kind::Pick(LIGHTS))] },
@@ -225,6 +225,10 @@ pub fn builder(ui: &mut Ui, form: &mut Form, world: &World, lang: Lang) -> Optio
                     Kind::Thing | Kind::Someone => {
                         let shown = things.iter().find(|(id, _)| id == value).map_or(value.clone(), |(_, n)| n.clone());
                         egui::ComboBox::from_id_salt(("thing", field.key)).width(150.0).selected_text(if shown.is_empty() { "—".to_string() } else { shown }).show_ui(row, |ui| {
+                            // The place itself can be described anew.
+                            if field.label == T::FxDescribeId {
+                                ui.selectable_value(value, "here".to_string(), T::FxThisPlace.text(lang));
+                            }
                             if field.kind == Kind::Someone {
                                 ui.selectable_value(value, String::new(), T::FxTheParty.text(lang));
                                 for hero in &heroes {
