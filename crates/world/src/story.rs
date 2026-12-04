@@ -19,6 +19,15 @@ pub(crate) fn lenient_text<'de, D: Deserializer<'de>>(d: D) -> Result<String, D:
     })
 }
 
+/// A list of names, or one name written alone.
+pub(crate) fn names_or_one<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::String(s) if !s.trim().is_empty() => vec![s],
+        Value::Array(v) => v.into_iter().filter_map(|x| x.as_str().map(str::to_string)).filter(|s| !s.trim().is_empty()).collect(),
+        _ => Vec::new(),
+    })
+}
+
 fn nowhere() -> i64 {
     -1
 }
@@ -63,7 +72,15 @@ pub enum Effect {
     /// named, standing beside them: nothing else comes of it.
     Hand { name: String, to: String },
     /// A thing looks different from now on.
-    Describe { id: String, description: String },
+    /// A thing or creature is described anew; with the id "here", the place itself, and
+    /// with "name" it is called something else too.
+    Describe {
+        id: String,
+        #[serde(default)]
+        description: String,
+        #[serde(default)]
+        name: String,
+    },
     Attitude { id: String, attitude: Attitude },
     Move {
         id: String,
@@ -231,9 +248,13 @@ pub enum Effect {
         x: i64,
         #[serde(deserialize_with = "lenient_int")]
         y: i64,
+        #[serde(default)]
         to: String,
         #[serde(default)]
         label: String,
+        /// The way out on that cell closes instead.
+        #[serde(default)]
+        remove: bool,
     },
     /// Something worth remembering for the rest of the campaign.
     Fact { text: String },
@@ -329,6 +350,41 @@ pub enum Effect {
     Deed {
         #[serde(default)]
         hero: String,
+    },
+    /// Things are taken from heroes — everything, their gear, or the things named — and
+    /// kept in a container: one here, or one in a place still to be drawn, where they go in
+    /// as soon as it is there.
+    Seize {
+        #[serde(default, deserialize_with = "names_or_one")]
+        who: Vec<String>,
+        /// "all", "gear" (what they wield and wear), or empty to take only `names`.
+        #[serde(default)]
+        what: String,
+        #[serde(default, deserialize_with = "names_or_one")]
+        names: Vec<String>,
+        /// The container's id.
+        #[serde(default)]
+        into: String,
+        /// The place the container is in; empty for this one.
+        #[serde(default)]
+        place: String,
+    },
+    /// Something comes over heroes, or is lifted from them.
+    Status {
+        #[serde(default, deserialize_with = "names_or_one")]
+        who: Vec<String>,
+        name: String,
+        #[serde(default)]
+        description: String,
+        /// They cannot walk while it lasts.
+        #[serde(default)]
+        hold: bool,
+        /// How many hours it lasts; 0 until it is lifted.
+        #[serde(default, deserialize_with = "lenient_int")]
+        hours: i64,
+        /// Lifts it instead.
+        #[serde(default)]
+        remove: bool,
     },
     /// The story brings a dead hero back.
     Revive {
@@ -1263,6 +1319,35 @@ impl World {
                     }
                     continue;
                 }
+                Effect::Seize { who, what, names, into, place } => {
+                    let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
+                    let mut taken = Vec::new();
+                    for hero in heroes {
+                        taken.extend(self.seize_from(hero, what, names));
+                    }
+                    if taken.is_empty() {
+                        notes.push("seize: the heroes had none of it".to_string());
+                    } else if into.trim().is_empty() {
+                        // Taken and kept by nobody in particular: gone.
+                    } else {
+                        let place = if place.trim().is_empty() { here.clone() } else { slug(place) };
+                        self.seized.push(crate::model::Seized { place, id: slug(into), items: taken });
+                        self.deliver_seized();
+                    }
+                    continue;
+                }
+                Effect::Status { who, name, description, hold, hours, remove } => {
+                    let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
+                    for hero in heroes {
+                        let Some(hero) = self.party.get(hero).map(|h| h.name.clone()) else { continue };
+                        self.statuses.retain(|s| !(s.hero == hero && s.name.eq_ignore_ascii_case(name.trim())));
+                        if !*remove && !name.trim().is_empty() {
+                            let until = (*hours > 0).then(|| self.clock + (*hours as u32).min(24 * 365) * 60);
+                            self.statuses.push(crate::model::Status { hero, name: name.trim().to_string(), description: description.trim().to_string(), hold: *hold, until });
+                        }
+                    }
+                    continue;
+                }
                 Effect::Revive { hero } => {
                     if !self.revive(hero) {
                         notes.push(format!("revive: nobody dead is called '{hero}'"));
@@ -1333,9 +1418,16 @@ impl World {
                         _ => notes.push(format!("hand: nobody here called '{to}' to hand '{name}' to")),
                     }
                 }
-                Effect::Describe { id, description } => {
+                Effect::Describe { id, description, name } => {
                     let id = resolve(id);
-                    if let Some(p) = location.props.iter_mut().find(|p| p.id == id) {
+                    if id == "here" || id == here {
+                        if !description.trim().is_empty() {
+                            location.description = description.trim().to_string();
+                        }
+                        if !name.trim().is_empty() {
+                            location.name = name.trim().to_string();
+                        }
+                    } else if let Some(p) = location.props.iter_mut().find(|p| p.id == id) {
                         p.description = description.trim().to_string();
                     } else if let Some(c) = location.creatures.iter_mut().find(|c| c.id == id) {
                         c.description = description.trim().to_string();
@@ -1434,10 +1526,16 @@ impl World {
                         location.props.push(Prop { id, name, description: description.trim().to_string(), x: wanted.0, y: wanted.1, blocking: *blocking, sprite, actions: prepared, body: None, chest, size: (*size).clamp(1, 3) as u8 });
                     }
                 }
-                Effect::Exit { x, y, to, label } => {
+                Effect::Exit { x, y, to, label, remove } => {
                     let to = slug(to);
                     let (x, y) = clamp_cell(*x, *y);
-                    if to.is_empty() || to == here {
+                    if *remove {
+                        let before = location.exits.len();
+                        location.exits.retain(|e| !((e.x, e.y) == (x, y) || (!to.is_empty() && e.to == to)));
+                        if location.exits.len() == before {
+                            notes.push(format!("exit: no way out at ({x}, {y}) to close"));
+                        }
+                    } else if to.is_empty() || to == here {
                         notes.push("exit: it leads nowhere".to_string());
                     } else if location.exit_at(x, y).is_some() {
                         notes.push(format!("exit: cell ({x}, {y}) already has an exit"));
@@ -1679,9 +1777,13 @@ impl World {
                         None => notes.push(format!("lines: no creature called '{id}' is here")),
                     }
                 }
-                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
+                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
                 Effect::Wait { .. } | Effect::Set { .. } | Effect::Add { .. } | Effect::If { .. } | Effect::Random { .. } | Effect::Repeat { .. } | Effect::Script { .. } | Effect::Define { .. } => {}
             }
+        }
+        // A container set down in this answer takes what was kept for it.
+        if !self.seized.is_empty() {
+            self.deliver_seized();
         }
         if let Some(location) = self.locations.get(&here) {
             for (heroes, wanted) in hero_moves {
@@ -2039,6 +2141,23 @@ mod tests {
         assert_eq!(w.here().exit_at(5, 5).map(|e| e.to.as_str()), Some("hidden_cellar"));
         assert_eq!(w.stubs["hidden_cellar"].name, "A trapdoor");
         assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn a_way_out_can_close_behind_the_party() {
+        let mut w = world();
+        w.apply(&effects(json!([{ "op": "exit", "x": 5, "y": 5, "to": "cellar" }])), None);
+        let notes = w.apply(&effects(json!([{ "op": "exit", "x": 5, "y": 5, "remove": true }, { "op": "exit", "x": 6, "y": 6, "remove": true }])), None);
+        assert!(w.here().exit_at(5, 5).is_none());
+        assert_eq!(notes.len(), 1);
+    }
+
+    #[test]
+    fn the_place_itself_can_be_renamed_and_described_anew() {
+        let mut w = world();
+        w.apply(&effects(json!([{ "op": "describe", "id": "here", "name": "The Burnt Hall", "description": "Ash on every stone." }])), None);
+        assert_eq!(w.here().name, "The Burnt Hall");
+        assert_eq!(w.here().description, "Ash on every stone.");
     }
 
     #[test]

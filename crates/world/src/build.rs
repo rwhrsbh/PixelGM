@@ -752,6 +752,8 @@ pub fn build_world(draft: &WorldDraft, request: &str, language: &str) -> Result<
     let fallback = |text: &str, other: &str| if text.trim().is_empty() { other.to_string() } else { text.trim().to_string() };
     let world = World {
         version: SAVE_VERSION,
+        seized: Vec::new(),
+        statuses: Vec::new(),
         cues: Vec::new(),
         cue_seq: 0,
         travel: None,
@@ -864,6 +866,8 @@ impl World {
             self.stubs.entry(stub_id).or_insert(stub);
         }
         self.locations.insert(built.id, built.location);
+        // What was taken from the heroes to be kept here goes into its container.
+        self.deliver_seized();
         Ok(built.notes)
     }
 

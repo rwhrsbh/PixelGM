@@ -451,6 +451,7 @@ texts! {
     DefeatAsk: "Вся партия повержена.", "The whole party is down.";
     DefeatCasual: "Вас одолели, но вы приходите в себя: у каждого один хит.", "You were beaten, but you come to: a hit point each.";
     MasterDecides: "Пусть решит мастер", "Let the master decide";
+    HoursShort: "ч", "h";
     DefeatSaid: "Вся партия пала в бою. Что с нами стало?", "The whole party fell in the fight. What became of us?";
     OwnAction: "Своё действие", "Something else";
     Leave: "Отойти", "Leave";
@@ -619,6 +620,8 @@ texts! {
     FxClean: "Убрать след", "Clean a mark";
     FxSecret: "Тайник, ловушка, плита", "A cache, a trap, a plate";
     FxExit: "Новый выход", "A new way out";
+    FxSeize: "Отобрать вещи в сундук", "Seize things into a chest";
+    FxStatus: "Состояние героя", "Hero's condition";
     FxTravel: "Перенести в другое место", "Travel elsewhere";
     FxTime: "Прошло время", "Time passes";
     FxLight: "Свет", "Light";
@@ -665,6 +668,20 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxThisPlace: "Это место", "This place";
+    FxDescribeName: "Новое название (для места)", "New name (for the place)";
+    FxExitRemove: "Закрыть этот выход", "Close this way out";
+    FxSeizeWho: "У кого (пусто — у действующих)", "From whom (empty: those acting)";
+    FxSeizeWhat: "Что: всё, снаряжение или по названиям", "What: all, gear or by name";
+    FxSeizeNames: "Названия, по одному в строке", "Names, one per line";
+    FxSeizeInto: "id сундука", "Chest id";
+    FxSeizePlace: "Место (пусто — здесь)", "Place (empty: here)";
+    FxStatusWho: "Кому (пусто — действующим)", "To whom (empty: those acting)";
+    FxStatusName: "Название", "Name";
+    FxStatusDescription: "Что это значит", "What it means";
+    FxStatusHold: "Не может ходить", "Cannot walk";
+    FxStatusHours: "Часов (0 — пока не снимут)", "Hours (0: until lifted)";
+    FxStatusRemove: "Снять", "Lift it";
     FxGoldAmount: "Сколько (минус — отнять)", "Amount (minus takes)";
     FxGoldTo: "Кому", "To whom";
     FxXpAmount: "Сколько", "Amount";

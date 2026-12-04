@@ -15,8 +15,10 @@ const EFFECTS: &str = r##"EFFECTS change the world. Each is an object with "op":
   {"op": "remove", "id": "…"} — a prop or creature leaves the scene
   {"op": "give", "name": "…", "description": "…", "kind": "weapon|armor|light|potion|food|throwable|key|tool|junk|quest", "size": [1, 2], "heal": "2d4+2", "damage": "1d6", "light": 4, "rows": ["…"]} — the party gains an item. "rows" is REQUIRED on every "give" and on every thing in a container's "contents": always draw the thing yourself — 16 rows of 16 palette characters for each cell of its size, '0' transparent, the thing filling most of the picture, recognisable at a glance — the player sees it in the bag and on the ground, and a thing without a picture is a mistake. The rest besides name is optional: "size" is cells across and down in the bag (1 to 4), "heal" what drinking or eating it heals, "damage" what throwing it does, "light" how many cells it lights when held, "rows" your picture of it (required), 16 pixels to a cell; a weapon, armour or shield the hero can wield or wear ALWAYS takes "kind": "weapon" or "armor" and "gear": the D&D 5e SRD index it works as (longsword, dagger, greataxe, shortbow, leather-armor, chain-mail, breastplate, plate-armor, shield, …) — its own name and picture stay, the rules come from that index; "bonus": 1 to 3 makes it that much better than the book's (to hit and to damage, or to armour) — the game holds it to what the party's level allows; "rarity": "uncommon|rare|legendary" for a thing out of the ordinary; "price": what it is worth in coins
   {"op": "take", "name": "…"} — the party loses an item (used up, given away, broken)
+  {"op": "seize", "who": ["hero name"], "what": "all|gear", "names": ["…"], "into": "container id", "place": "place id"} — things are TAKEN FROM heroes and kept: "all" their things, "gear" what they wield and wear, or only the "names"; what is worn comes off first. They go into the container "into" (a chest, a locker, a guard's sack): one here, one you "spawn" in the same answer, or one in "place" — a place not drawn yet that the party "travel"s to; there it is drawn with that container, and the things go in. With no "into" they are gone for good. "who" left out: those whose deed you answer
+  {"op": "status", "who": ["hero name"], "name": "Bound", "description": "what it does", "hold": true, "hours": 8, "remove": false} — something comes over heroes and stays: bound, poisoned, cursed, asleep, blessed, marked. "hold": true keeps them from walking (bound, asleep, paralysed, turned to stone); "hours" 0 lasts until you lift it with "remove": true. It is shown to the players and to you under THE PARTY until it ends
   {"op": "hand", "name": "…", "to": "the other hero's name"} — the acting hero hands a thing from their own bag to another hero standing beside them; it only changes bags, nothing is built or used with it
-  {"op": "describe", "id": "…", "description": "…"} — a thing looks different from now on
+  {"op": "describe", "id": "…", "description": "…"} — a thing looks different from now on; with "id": "here" the place itself, and "name" renames it
   {"op": "light", "light": "day|dusk|night|dark"} — "day", "dusk" or "night" puts the world's clock forward to that hour; "dark" makes this one place lightless for good (a cave, a cellar)
   {"op": "weather", "weather": "clear|sun|rain|storm|snow|fog"} — the sky over this place changes
   {"op": "mark", "x": 0, "y": 0, "kind": "blood|dung|puddle|scorch|ash|slime|vomit|wine|paint|rubble|coins|bones", "color": "#rrggbb"} — something is left on the ground of a cell; without x and y it is where the party stands; "id" instead puts it under that thing; "color" is optional
@@ -60,7 +62,7 @@ const EFFECTS: &str = r##"EFFECTS change the world. Each is an object with "op":
   {"op": "tile", "x": 0, "y": 0, "tile": "tile_id", "to": [0, 0]} — the ground changes, anywhere on the map: one cell, or with "to" every cell from (x, y) to that far corner — a line or a block (a door opens, a bridge is laid across water, a wall falls, a pit opens, a room floods). Whether the cell can then be walked on is the tile's own: a walkable tile over water makes a crossing, a solid one closes a way. Use a tile from TILES THAT EXIST or one you draw in this answer's "tiles"
   {"op": "spawn", "kind": "prop|creature", "id": "…", "name": "…", "description": "…", "x": 0, "y": 0, "sprite": "…", "blocking": false, "attitude": "neutral", "size": 1} — a thing spawned may carry "actions" as in a place you draw (a lever's pull, a lock that "needs" its key); a creature that might fight also takes "monster" or "stats"; a prop that holds things (a chest, a crate, a purse) takes "contents": [things as in "give"], and "lock": 15 with "key": "key name" when it is locked — the game handles opening, picking and forcing it
   {"op": "secret", "x": 0, "y": 0, "dc": 14, "kind": "hidden|trap|plate", "note": "a loose stone in the wall", "effects": []} — something hidden: when a hero with a sharp enough eye comes near it is found and its effects happen (a hidden door: a "tile" to a door; a cache: "give"); a trap goes off with its effects ("damage") when stepped on unnoticed
-  {"op": "exit", "x": 0, "y": 0, "to": "place_id", "label": "…"} — a way out appears
+  {"op": "exit", "x": 0, "y": 0, "to": "place_id", "label": "…"} — a way out appears; with "remove": true the way out on that cell (or to that place) closes
   {"op": "fact", "text": "…"} — something that must be remembered for the rest of the campaign
   {"op": "check", "ability": "str|dex|con|int|wis|cha", "skill": "stealth", "dc": 15, "success": {"narration": "…", "effects": []}, "failure": {"narration": "…", "effects": []}} — the outcome is uncertain: the game rolls the die and takes one branch. Write both. Skills: acrobatics, animal-handling, arcana, athletics, deception, history, insight, intimidation, investigation, medicine, nature, perception, performance, persuasion, religion, sleight-of-hand, stealth, survival. Difficulty: 5 trivial, 10 easy, 15 moderate, 20 hard, 25 very hard.
   {"op": "damage", "amount": "2d6"} / {"op": "heal", "amount": "1d8", "id": "hero name or empty"} — to the party, outside a fight
@@ -537,8 +539,27 @@ fn situation(world: &World, recent: std::ops::RangeFrom<usize>) -> String {
             let bag: Vec<String> = world.story.bags.get(index).map(|b| b.inventory.iter().map(|i| if i.count > 1 { format!("{} x{}", i.name, i.count) } else { i.name.clone() }).collect()).unwrap_or_default();
             let bag = if bag.is_empty() { "nothing".to_string() } else { bag.join(", ") };
             let gear = [hero.weapons.join(", "), hero.armor.clone().unwrap_or_default(), if hero.shield { "shield".to_string() } else { String::new() }, light].into_iter().filter(|g| !g.is_empty()).collect::<Vec<_>>().join("; ");
-            let _ = writeln!(text, "- {}, {} {} of level {}{state}. Trained in: {}. Carries: {gear}. In the bag: {bag}. {}", hero.name, hero.race, hero.class, hero.level, hero.skills.join(", "), hero.description);
+            let gear = if gear.is_empty() { "nothing".to_string() } else { gear };
+            // What has come over the hero, and for how long.
+            let now = world.clock;
+            let on: Vec<String> = world
+                .statuses_of(&hero.name)
+                .map(|s| {
+                    let left = s.until.map(|u| format!(", {} h left", (u - now).div_ceil(60))).unwrap_or_default();
+                    let held = if s.hold { ", cannot walk" } else { "" };
+                    let about = if s.description.is_empty() { String::new() } else { format!(": {}", s.description) };
+                    format!("{}{about}{held}{left}", s.name)
+                })
+                .collect();
+            let on = if on.is_empty() { String::new() } else { format!(" UNDER: {}.", on.join("; ")) };
+            let _ = writeln!(text, "- {}, {} {} of level {}{state}. Trained in: {}. Carries: {gear}. In the bag: {bag}.{on} {}", hero.name, hero.race, hero.class, hero.level, hero.skills.join(", "), hero.description);
         }
+    }
+    // What was taken from the heroes and waits for its container.
+    for held in &world.seized {
+        let things: Vec<&str> = held.items.iter().map(|i| i.name.as_str()).collect();
+        let place = if held.place.is_empty() { String::new() } else { format!(" in \"{}\"", held.place) };
+        let _ = writeln!(text, "KEPT FOR \"{}\"{place}, which is not set down yet: {}. Set down a container with that very id (\"spawn\" a chest, a locker, a sack) where the story keeps them, and they go into it.", held.id, things.join(", "));
     }
     // With no heroes made yet, what was found so far waits in the first bag.
     if world.party.is_empty()
@@ -1081,6 +1102,11 @@ fn place_context(world: &World, id: &str, from: &str) -> String {
         } else {
             let _ = write!(text, "\n\nThe way here leaves {name} on its {side} side: the way back is on the {back} side of this place.");
         }
+    }
+    // Things taken from the heroes are kept here: the place has their container.
+    for held in world.seized.iter().filter(|h| h.place == id) {
+        let things: Vec<&str> = held.items.iter().map(|i| i.name.as_str()).collect();
+        let _ = write!(text, "\n\nTHIS PLACE KEEPS WHAT WAS TAKEN FROM THE HEROES ({}). Put in \"props\" a container with \"id\": \"{}\" (a chest, a locker, a strongbox; it may be locked, with its key somewhere here or carried by a guard) where captors would keep it: the things go into it.", things.join(", "), held.id);
     }
     let recent: Vec<&str> = world.story.log.iter().rev().take(4).map(|l| l.text.as_str()).collect();
     if !recent.is_empty() {
