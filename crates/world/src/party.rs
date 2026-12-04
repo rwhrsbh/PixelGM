@@ -434,7 +434,9 @@ impl World {
                 let hero = &self.party[*i];
                 // What has come over the hero makes it harder, or fails it outright.
                 let b = rules::condition::bearing(&self.conditions_of(&hero.name), hero.exhaustion, check.ability as usize, check.save);
-                let edge = Edge::of(check.edge == Edge::Advantage || b.advantage, check.edge == Edge::Disadvantage || b.disadvantage);
+                // Looking for something in the dark without the eyes for it.
+                let blind = !check.save && matches!(skill, Some("perception" | "investigation")) && !self.sees(*i);
+                let edge = Edge::of(check.edge == Edge::Advantage || b.advantage, check.edge == Edge::Disadvantage || b.disadvantage || blind);
                 let mut roll = Roll::d20(rng, bonus(hero), edge);
                 if b.fails {
                     roll.bonus = -100;
@@ -1858,6 +1860,40 @@ mod tests {
         w.notice();
         let trap = w.here().props.iter().find(|p| p.id == format!("trap_{x}_{y}")).expect("a trap to act on");
         assert_eq!(trap.actions.len(), 1);
+    }
+
+    #[test]
+    fn a_magic_thing_stays_unknown_until_revealed_and_a_curse_until_lifted() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "give", "name": "Tarnished ring", "description": "Old silver", "true_name": "Ring of Spite", "true_description": "Bites the hand", "cursed": true }]));
+        let ring = &w.story.bags[0].inventory[0];
+        assert!(ring.unidentified() && ring.cursed && ring.name == "Tarnished ring");
+        assert!(crate::prompt::turn(&w, "look", None).contains("truly Ring of Spite"));
+        apply(&mut w, json!([{ "op": "item", "name": "tarnished ring", "reveal": true, "cursed": "false" }]));
+        let ring = &w.story.bags[0].inventory[0];
+        assert!(!ring.unidentified() && !ring.cursed && ring.name == "Ring of Spite" && ring.description == "Bites the hand");
+    }
+
+    #[test]
+    fn cursed_gear_will_not_come_off() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "give", "name": "Black blade", "kind": "weapon", "gear": "longsword", "cursed": true }]));
+        let i = w.story.bags[0].inventory.iter().position(|it| it.name == "Black blade").unwrap();
+        assert!(w.arrange(0, &crate::bag::Held::Item(i), crate::bag::Spot::Worn(0, crate::bag::Slot::Main)));
+        assert!(!w.arrange(0, &crate::bag::Held::Worn(0, crate::bag::Slot::Main), crate::bag::Spot::Bag(0, 0)), "the curse holds it");
+        apply(&mut w, json!([{ "op": "item", "name": "Black blade", "cursed": false }]));
+        assert!(w.arrange(0, &crate::bag::Held::Worn(0, crate::bag::Slot::Main), crate::bag::Spot::Bag(0, 0)));
+    }
+
+    #[test]
+    fn in_the_dark_a_human_without_a_light_looks_worse() {
+        let mut w = world();
+        assert!(w.sees(0));
+        let here = w.current.clone();
+        w.locations.get_mut(&here).unwrap().light = "dark".into();
+        assert!(!w.sees(0));
+        apply(&mut w, json!([{ "op": "check", "ability": "wis", "skill": "perception", "dc": 10 }]));
+        assert!(w.roll_check(&mut Rng::seeded(2)).unwrap().roll.other.is_some(), "two dice, the worse one counts");
     }
 
     #[test]
