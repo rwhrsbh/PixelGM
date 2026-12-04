@@ -588,6 +588,77 @@ impl World {
     }
 }
 
+impl World {
+    /// Takes things from a hero: "all" of it, the "gear" it wields and wears, or the things
+    /// named. What is worn is taken off first. Gives what was taken, each as itself.
+    pub fn seize_from(&mut self, hero: usize, what: &str, names: &[String]) -> Vec<Item> {
+        self.ensure_bags();
+        let (Some(character), Some(bag)) = (self.party.get_mut(hero), self.story.bags.get_mut(hero)) else { return Vec::new() };
+        let what = what.trim().to_lowercase();
+        let all = matches!(what.as_str(), "all" | "everything" | "все" | "всё");
+        let gear = all || matches!(what.as_str(), "gear" | "weapons" | "arms" | "снаряжение" | "оружие");
+        let wanted: Vec<String> = names.iter().map(|n| n.trim().to_lowercase()).filter(|n| !n.is_empty()).collect();
+        let named = |name: &str| {
+            let name = name.to_lowercase();
+            wanted.iter().any(|w| name == *w || name.contains(w.as_str()) || w.contains(name.as_str()))
+        };
+        // What is worn comes off into the bag, to be taken from there.
+        // A weapon taken off the main hand lets the spare one take its place: round again
+        // until nothing more comes off.
+        let mut more = true;
+        while more {
+            more = false;
+            for slot in Slot::ALL {
+                let Some(index) = worn(character, slot) else { continue };
+                let shown = bag.worn_as.iter().find(|i| i.gear.as_deref() == Some(index.as_str())).map_or_else(|| gear_name(&index, false), |i| i.name.clone());
+                if (gear || named(&shown) || named(&gear_name(&index, true))) && let Some(index) = take_off(character, slot) {
+                    bag.stow(&index);
+                    more = true;
+                }
+            }
+        }
+        if let Some(light) = bag.held.take() {
+            if all || named(&light.name) {
+                bag.inventory.push(light);
+            } else {
+                bag.held = Some(light);
+            }
+        }
+        let is_gear = |item: &Item| item.gear.is_some() || matches!(item.kind.as_str(), "weapon" | "armor" | "armour" | "shield");
+        let (taken, kept): (Vec<Item>, Vec<Item>) = std::mem::take(&mut bag.inventory).into_iter().partition(|item| all || (gear && is_gear(item)) || named(&item.name));
+        bag.inventory = kept;
+        bag.pack();
+        let gone: Vec<String> = taken.iter().map(|i| i.name.clone()).collect();
+        bag.quick.iter_mut().filter(|q| gone.contains(q)).for_each(String::clear);
+        taken.into_iter().map(|item| Item { at: None, turned: false, ..item }).collect()
+    }
+
+    /// Puts the things kept for a container into it, wherever it now is.
+    pub fn deliver_seized(&mut self) {
+        let waiting = std::mem::take(&mut self.seized);
+        for held in waiting {
+            let places: Vec<String> = if held.place.is_empty() { self.locations.keys().cloned().collect() } else { vec![held.place.clone()] };
+            let place = places.into_iter().find(|place| self.locations.get(place).is_some_and(|l| l.props.iter().any(|p| p.id == held.id)));
+            let found = place.and_then(|place| self.locations.get_mut(&place)).and_then(|l| l.props.iter_mut().find(|p| p.id == held.id));
+            match found {
+                Some(prop) => prop.chest.get_or_insert_with(Default::default).items.extend(held.items),
+                None => self.seized.push(held),
+            }
+        }
+    }
+
+    /// What has come over a hero and has not run out.
+    pub fn statuses_of(&self, hero: &str) -> impl Iterator<Item = &crate::model::Status> {
+        let now = self.clock;
+        self.statuses.iter().filter(move |s| s.hero == hero && s.until.is_none_or(|u| u > now))
+    }
+
+    /// Whether something keeps the hero from walking: bound, asleep, paralysed.
+    pub fn held_still(&self, hero: usize) -> bool {
+        self.party.get(hero).is_some_and(|h| self.statuses_of(&h.name).any(|s| s.hold))
+    }
+}
+
 /// What a hero wears in a slot.
 pub fn worn(hero: &Character, slot: Slot) -> Option<String> {
     match slot {

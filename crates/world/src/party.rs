@@ -719,6 +719,10 @@ impl World {
             let cell = nearest(start, free).unwrap_or(start);
             taken.push(cell);
             let mut fighter = Combatant::hero(hero, &hero_id(i), (cell.0 as i32, cell.1 as i32));
+            // Bound or asleep, a hero fights where it lies.
+            if self.statuses_of(&hero.name).any(|s| s.hold) {
+                fighter.speed = 0;
+            }
             // Worn out, a hero strikes two worse.
             if self.tired() {
                 fighter.strikes.iter_mut().for_each(|s| s.bonus -= 2);
@@ -1524,6 +1528,57 @@ mod tests {
         let creature = w.here().creatures[0].clone();
         let fighter = w.combatant_for(&creature);
         assert!(!fighter.routine.is_empty() && fighter.strikes[0].name == "Claws");
+    }
+
+    #[test]
+    fn captors_take_everything_into_a_chest_here() {
+        let mut w = world();
+        w.ensure_bags();
+        w.story.bags[0].give_with("Rope", "", &Default::default());
+        assert!(!w.party[0].weapons.is_empty(), "a fighter starts armed");
+        apply(&mut w, json!([
+            { "op": "spawn", "kind": "prop", "id": "locker", "name": "Locker", "x": 3, "y": 3, "sprite": "campfire" },
+            { "op": "seize", "who": "Brak", "what": "all", "into": "locker" }
+        ]));
+        assert!(w.party[0].weapons.is_empty() && w.party[0].armor.is_none() && !w.party[0].shield, "what was worn came off");
+        assert!(w.story.bags[0].inventory.is_empty());
+        let chest = w.here().props.iter().find(|p| p.id == "locker").unwrap().chest.clone().unwrap();
+        assert!(chest.items.iter().any(|i| i.name == "Rope") && chest.items.len() >= 2, "{:?}", chest.items);
+        assert!(w.seized.is_empty());
+    }
+
+    #[test]
+    fn things_taken_to_a_place_not_drawn_yet_wait_for_its_chest() {
+        let mut w = world();
+        w.ensure_bags();
+        w.story.bags[0].give_with("Silver ring", "", &Default::default());
+        w.story.bags[0].give_with("Bread", "", &Default::default());
+        apply(&mut w, json!([{ "op": "seize", "names": ["silver ring"], "into": "strongbox", "place": "dungeon" }]));
+        assert_eq!(w.story.bags[0].inventory.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Bread"]);
+        assert_eq!(w.seized.len(), 1);
+        assert!(crate::prompt::turn(&w, "look", None).contains("KEPT FOR \"strongbox\""));
+        // The place is drawn, with the strongbox the master was asked for.
+        let mut draft: serde_json::Value = serde_json::from_str(&fake::location("dungeon", "Dungeon", &w.current.clone())).unwrap();
+        draft["props"].as_array_mut().unwrap().push(json!({ "id": "strongbox", "name": "Strongbox", "description": "Iron.", "x": 4, "y": 4, "sprite": "chest", "blocking": true }));
+        let draft: crate::LocationDraft = serde_json::from_value(draft).unwrap();
+        let from = w.current.clone();
+        w.add_location(&draft, "dungeon", Some(&from)).unwrap();
+        let chest = w.locations["dungeon"].props.iter().find(|p| p.id == "strongbox").unwrap().chest.clone().unwrap();
+        assert_eq!(chest.items[0].name, "Silver ring");
+        assert!(w.seized.is_empty());
+    }
+
+    #[test]
+    fn a_bound_hero_cannot_walk_until_the_bonds_are_lifted_or_run_out() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "status", "who": "Brak", "name": "Bound", "description": "Hands tied", "hold": true }, { "op": "status", "who": "Brak", "name": "Poisoned", "hours": 2 }]));
+        assert!(w.held_still(0));
+        assert_eq!(w.statuses_of("Brak").count(), 2);
+        assert!(crate::prompt::turn(&w, "look", None).contains("UNDER: Bound: Hands tied, cannot walk"));
+        w.clock += 3 * 60;
+        assert_eq!(w.statuses_of("Brak").count(), 1, "the poison ran out");
+        apply(&mut w, json!([{ "op": "status", "who": "Brak", "name": "bound", "remove": true }]));
+        assert!(!w.held_still(0));
     }
 
     #[test]

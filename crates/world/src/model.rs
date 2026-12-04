@@ -366,6 +366,35 @@ impl Player {
     }
 }
 
+/// Things taken from the heroes, kept for a container that is not there yet.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+pub struct Seized {
+    /// The place the container is in; empty for wherever it turns up.
+    #[serde(default)]
+    pub place: String,
+    /// The container's id.
+    pub id: String,
+    pub items: Vec<crate::story::Item>,
+}
+
+/// Something that has come over a hero, until it is lifted or its time runs out.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
+pub struct Status {
+    /// The hero's name.
+    pub hero: String,
+    /// What it is, as the players read it: "Bound", "Poisoned", "Cursed".
+    pub name: String,
+    /// What it means, for the master and the players.
+    #[serde(default)]
+    pub description: String,
+    /// The hero cannot walk while it lasts: bound, asleep, paralysed, turned to stone.
+    #[serde(default)]
+    pub hold: bool,
+    /// The minute of the world's clock it ends; none while nobody lifts it.
+    #[serde(default)]
+    pub until: Option<u32>,
+}
+
 /// Another player's token: a name and a place.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct Token {
@@ -515,6 +544,13 @@ pub struct World {
     /// Minutes since midnight of the first day. It runs a minute to a second of play.
     #[serde(default = "morning")]
     pub clock: u32,
+    /// Things taken from the heroes that wait for the container they are to be kept in: one
+    /// in a place not drawn yet, or not set down yet. They go in as soon as it is there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seized: Vec<Seized>,
+    /// What has come over the heroes: bound, poisoned, cursed, asleep… by hero name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<Status>,
     /// Which way the hero on this screen looks: a step along x or y. Told to the master, so
     /// that "the wall in front of me" is a cell it can name.
     #[serde(skip)]

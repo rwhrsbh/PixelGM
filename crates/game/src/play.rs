@@ -1597,7 +1597,8 @@ fn scripts(time: Res<Time>, mut game: ResMut<Game>, session: Res<Session>, mut t
 }
 
 #[allow(clippy::too_many_arguments)]
-fn walk(time: Res<Time>, keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&Gamepad>, mut game: ResMut<Game>, mut phase: ResMut<Phase>, mut pose: ResMut<HeroPose>, mut warp: ResMut<Warp>, session: Res<Session>, mut table: ResMut<Table>, mut leave: ResMut<Leave>, mut redraw: ResMut<Redraw>) {
+#[allow(clippy::too_many_arguments)]
+fn walk(time: Res<Time>, keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&Gamepad>, mut game: ResMut<Game>, mut phase: ResMut<Phase>, mut pose: ResMut<HeroPose>, mut warp: ResMut<Warp>, session: Res<Session>, mut table: ResMut<Table>, mut leave: ResMut<Leave>, mut redraw: ResMut<Redraw>, settings: Res<Settings>) {
     // Orders from a test script, whatever the screen shows.
     for order in std::mem::take(&mut warp.1) {
         redraw.0 = true;
@@ -1736,8 +1737,10 @@ fn walk(time: Res<Time>, keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&G
         *phase = next;
         return;
     }
+    // Bound, asleep or turned to stone, the hero goes nowhere.
+    let bound = my_hero(&game.world, &player_name(&settings), matches!(*session, Session::Solo)).is_some_and(|i| game.world.held_still(i));
     // A way out is taken on purpose: E beside it, or a step off the map where it leads.
-    let wished = std::mem::take(&mut leave.0);
+    let wished = std::mem::take(&mut leave.0).filter(|_| !bound);
     let pushing = {
         let held = |keys: [KeyCode; 2]| keyboard.any_pressed(keys) as i32;
         (held([KeyCode::KeyD, KeyCode::ArrowRight]) - held([KeyCode::KeyA, KeyCode::ArrowLeft]), held([KeyCode::KeyS, KeyCode::ArrowDown]) - held([KeyCode::KeyW, KeyCode::ArrowUp]))
@@ -1746,7 +1749,8 @@ fn walk(time: Res<Time>, keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&G
         .world
         .exit_here()
         .filter(|e| (e.x == 0 && pushing.0 < 0) || (e.x == game.world.here().size().0 - 1 && pushing.0 > 0) || (e.y == 0 && pushing.1 < 0) || (e.y == game.world.here().size().1 - 1 && pushing.1 > 0))
-        .map(|e| e.to.clone());
+        .map(|e| e.to.clone())
+        .filter(|_| !bound);
     let taken = stepping_out.or(wished);
     if session.is_client() {
         if let Some(to) = taken.clone() {
@@ -1792,7 +1796,7 @@ fn walk(time: Res<Time>, keyboard: Res<ButtonInput<KeyCode>>, gamepads: Query<&G
         direction.x += pad.pressed(GamepadButton::DPadRight) as i32 as f32 - pad.pressed(GamepadButton::DPadLeft) as i32 as f32;
         direction.y += pad.pressed(GamepadButton::DPadDown) as i32 as f32 - pad.pressed(GamepadButton::DPadUp) as i32 as f32;
     }
-    if direction == Vec2::ZERO {
+    if direction == Vec2::ZERO || bound {
         pose.moving = false;
         return;
     }

@@ -107,6 +107,15 @@ fn column(mut egui: EguiContexts, game: Res<Game>, session: Res<Session>, settin
                         if world.tired() && !hero.dead {
                             ui.label(RichText::new(t(T::Tired)).color(c(WAX)));
                         }
+                        // What has come over the hero: its name, and what it means on hover.
+                        if !hero.dead {
+                            for status in world.statuses_of(&hero.name) {
+                                let name: String = status.name.chars().take(14).collect();
+                                let left = status.until.map(|u| format!(" · {} {}", (u - world.clock).div_ceil(60), t(T::HoursShort))).unwrap_or_default();
+                                let about = if status.description.is_empty() { status.name.clone() } else { format!("{}: {}", status.name, status.description) };
+                                ui.label(RichText::new(name).color(c(WAX))).on_hover_text(format!("{about}{left}"));
+                            }
+                        }
                     });
                 });
             }
