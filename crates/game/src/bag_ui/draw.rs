@@ -352,7 +352,7 @@ pub fn draw(
                 }
             });
             // The pack: what it holds, and how much of its cells is taken.
-            col.label(RichText::new(format!("{} {used}/{}", t(T::PackWord), world::model::PACK_CELLS)).color(c(FADED)));
+            col.label(RichText::new(format!("{} {used}/{}", t(T::PackWord), world.companions[*n].pack_cells())).color(c(FADED)));
             let across = 5;
             let small = 28.0;
             let rows = pack.len().div_ceil(across).max(1);

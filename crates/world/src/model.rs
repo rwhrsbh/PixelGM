@@ -196,6 +196,9 @@ pub struct Creature {
     /// How haggling moved the prices today, in hundredths.
     #[serde(default)]
     pub haggle: i8,
+    /// How the master set its prices for good, in hundredths: -20 a fifth cheaper.
+    #[serde(default, skip_serializing_if = "is_zero_i16")]
+    pub markup: i16,
     #[serde(default)]
     pub haggled: bool,
     /// What it says by itself, every `every` seconds, in turn or at random.
@@ -614,6 +617,21 @@ pub struct Companion {
     /// What they carry for the party: a small pack, sixteen cells of it.
     #[serde(default)]
     pub pack: Vec<crate::story::Item>,
+    /// A beast to ride or a cart to draw: it carries three times as much, and journeys
+    /// take half as long while the party has one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mount: bool,
+    /// Coins a day, paid at each dawn by the one who hired them; unpaid, they leave.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wage: u32,
+}
+
+fn is_zero_i16(n: &i16) -> bool {
+    *n == 0
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// The cells a companion's pack holds: four by four.
@@ -621,6 +639,11 @@ pub const PACK_CELLS: u32 = 16;
 
 impl Companion {
     /// The cells of the pack taken up.
+    /// The cells of the pack there are.
+    pub fn pack_cells(&self) -> u32 {
+        if self.mount { PACK_CELLS * 3 } else { PACK_CELLS }
+    }
+
     pub fn pack_used(&self) -> u32 {
         self.pack.iter().map(|i| i.size().0 as u32 * i.size().1 as u32).sum()
     }
@@ -690,8 +713,34 @@ impl World {
     /// Time passes. The place the party is in takes the light of the new hour, unless it
     /// has none of its own to lose (a cave, a cellar: "dark").
     pub fn pass(&mut self, minutes: u32) {
+        let day = self.clock / 1440;
         self.clock = self.clock.saturating_add(minutes);
         self.sync_light();
+        // Each dawn that came, those hired are paid.
+        for _ in day..self.clock / 1440 {
+            self.pay_wages();
+        }
+    }
+
+    /// The day's wages: from the purse of the hero whose player hired them, or anyone's.
+    /// One who goes unpaid leaves the party where it stands.
+    pub fn pay_wages(&mut self) {
+        self.ensure_bags();
+        let mut unpaid = Vec::new();
+        for (n, companion) in self.companions.iter().enumerate().filter(|(_, c)| c.wage > 0) {
+            let owner = self.owners.iter().position(|o| !o.is_empty() && *o == companion.owner);
+            let payer = owner.filter(|h| self.story.bags[*h].gold >= companion.wage).or_else(|| (0..self.story.bags.len()).find(|h| self.story.bags[*h].gold >= companion.wage));
+            match payer {
+                Some(h) => self.story.bags[h].gold -= companion.wage,
+                None => unpaid.push(n),
+            }
+        }
+        for n in unpaid.into_iter().rev() {
+            let name = self.companions[n].creature.name.clone();
+            let id = self.companions[n].creature.id.clone();
+            self.dismiss(&id);
+            self.story.remember(&format!("{name} went unpaid and left the party."));
+        }
     }
 
     /// Gives the place the party is in the light of the hour. `true` when it changed.

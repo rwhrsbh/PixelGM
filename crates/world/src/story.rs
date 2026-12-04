@@ -159,7 +159,15 @@ pub enum Effect {
     /// A threat is averted, or has happened and is done with.
     ThreatEnd { name: String },
     /// Someone here joins the party as a companion.
-    Join { id: String },
+    Join {
+        id: String,
+        /// A beast to ride or a cart: it carries more, and journeys go faster.
+        #[serde(default)]
+        mount: bool,
+        /// Coins a day, for one hired.
+        #[serde(default, deserialize_with = "lenient_int")]
+        wage: i64,
+    },
     /// A companion leaves the party and stays where the party is.
     Dismiss { id: String },
     /// Time passes: so many hours.
@@ -289,6 +297,9 @@ pub enum Effect {
         /// What a new place looks like, for the drawing of it.
         #[serde(default)]
         description: String,
+        /// How long the road is, in hours on foot; nothing for a step through a door.
+        #[serde(default)]
+        hours: Value,
     },
     /// What was left on a cell is taken up or washed away; with no cell, where the party stands.
     Clean {
@@ -459,6 +470,9 @@ pub enum Effect {
         reveal: bool,
         #[serde(default, deserialize_with = "lenient_yes_no")]
         cursed: Option<bool>,
+        /// The hero who has it attunes to it, or gives it up.
+        #[serde(default, deserialize_with = "lenient_yes_no")]
+        attune: Option<bool>,
         #[serde(default)]
         rename: String,
         #[serde(default)]
@@ -498,6 +512,9 @@ pub enum Effect {
         blocking: Option<bool>,
         #[serde(default)]
         sprite: Option<String>,
+        /// A keeper's prices for good, in hundredths: -20 a fifth cheaper, 50 half again dearer.
+        #[serde(default, deserialize_with = "lenient_opt")]
+        prices: Option<i64>,
     },
     /// Something new can be done with a creature or a thing here (or the one with that label
     /// is done differently now): a lever's pull, a door's knock, a statue's riddle.
@@ -845,6 +862,14 @@ pub struct Item {
     pub true_name: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub true_description: String,
+    /// It must be attuned to before its power works; a hero is attuned to three at most.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attune: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attuned: bool,
+    /// What it lets its bearer do, as an ability of the hero's own while attuned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<rules::Feat>,
 }
 
 impl Item {
@@ -879,6 +904,12 @@ impl Item {
         }
         if self.cursed {
             draft["cursed"] = true.into();
+        }
+        if self.attune {
+            draft["attune"] = true.into();
+        }
+        if let Some(power) = &self.power {
+            draft["power"] = serde_json::to_value(power).unwrap_or_default();
         }
         if self.unidentified() {
             draft["true_name"] = self.true_name.clone().into();
@@ -924,6 +955,9 @@ pub struct ItemTraits {
     pub bonus: Value,
     /// Once worn it will not come off.
     pub cursed: bool,
+    /// It must be attuned to, and what it lets its bearer do while it is.
+    pub attune: bool,
+    pub power: Option<rules::Feat>,
     /// What it truly is, kept from the players until it is identified.
     pub true_name: String,
     pub true_description: String,
@@ -1097,6 +1131,9 @@ impl ThingDraft {
             damage: traits.damage.trim().to_string(),
             light: traits.light(),
             cursed: traits.cursed,
+            attune: traits.attune,
+            attuned: false,
+            power: traits.power.clone(),
             true_name: traits.true_name.trim().to_string(),
             true_description: traits.true_description.trim().to_string(),
         })
@@ -1301,7 +1338,7 @@ impl World {
             }
         };
         let mut living: Vec<Living> = Vec::new();
-        let mut joining: Vec<String> = Vec::new();
+        let mut joining: Vec<(String, bool, u32)> = Vec::new();
         let mut leaving: Vec<String> = Vec::new();
         let mut until: Option<String> = None;
         let mut passed = 0u32;
@@ -1644,11 +1681,12 @@ impl World {
                     }
                     continue;
                 }
-                Effect::Item { name, who, reveal, cursed, rename, description } => {
+                Effect::Item { name, who, reveal, cursed, attune, rename, description } => {
                     self.ensure_bags();
                     let heroes: Vec<usize> = if who.is_empty() { (0..self.party.len()).collect() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
                     let wanted = name.trim().to_lowercase();
                     let mut found = false;
+                    let mut attuned_count: Vec<usize> = self.story.bags.iter().map(|b| b.inventory.iter().chain(b.held.iter()).chain(b.worn_as.iter()).filter(|i| i.attuned).count()).collect();
                     for i in heroes {
                         let Some(bag) = self.story.bags.get_mut(i) else { continue };
                         for item in bag.inventory.iter_mut().chain(bag.held.iter_mut()).chain(bag.worn_as.iter_mut()) {
@@ -1667,6 +1705,26 @@ impl World {
                             }
                             if !description.trim().is_empty() {
                                 item.description = description.trim().to_string();
+                            }
+                            // Attuning: three at most; a cursed thing will not be given up.
+                            if let Some(on) = attune {
+                                let attuned_already = attuned_count[i];
+                                let power = item.power.clone();
+                                if *on && !item.attuned && attuned_already < 3 {
+                                    item.attuned = true;
+                                    attuned_count[i] += 1;
+                                    if let (Some(power), Some(hero)) = (power, self.party.get_mut(i)) {
+                                        hero.grant(power, false);
+                                    }
+                                } else if *on && !item.attuned {
+                                    notes.push(format!("item: {} is attuned to three things already", self.party.get(i).map_or("", |h| h.name.as_str())));
+                                } else if !*on && item.attuned && !item.cursed {
+                                    item.attuned = false;
+                                    attuned_count[i] -= 1;
+                                    if let (Some(power), Some(hero)) = (power, self.party.get_mut(i)) {
+                                        hero.feats.retain(|f| !f.name.eq_ignore_ascii_case(power.name.trim()));
+                                    }
+                                }
                             }
                         }
                     }
@@ -1864,7 +1922,7 @@ impl World {
                         let side = (*size).clamp(1, 3) as usize;
                         let free = |(cx, cy): (usize, usize)| (0..side).all(|dx| (0..side).all(|dy| !location.blocked((cx + dx) as i32, (cy + dy) as i32, tiles) && location.exit_at(cx + dx, cy + dy).is_none()));
                         if let Some((cx, cy)) = nearest(wanted, free) {
-                            location.creatures.push(Creature { id, name, description: description.trim().to_string(), x: cx, y: cy, sprite, attitude: *attitude, actions: prepared, monster: monster.as_deref().map(|m| m.trim().to_lowercase().replace([' ', '_'], "-")).filter(|m| !m.is_empty()), stats: stats.clone(), count: (*count).clamp(0, 8) as u8, mustered: false, stock: crate::build::stock_of(shop), wares: Vec::new(), shop_day: 0, haggle: 0, haggled: false, lines: Vec::new(), every: 0, random_lines: false, said: 0, size: (*size).clamp(1, 3) as u8, faction: slug(faction), hurt: 0 });
+                            location.creatures.push(Creature { id, name, description: description.trim().to_string(), x: cx, y: cy, sprite, attitude: *attitude, actions: prepared, monster: monster.as_deref().map(|m| m.trim().to_lowercase().replace([' ', '_'], "-")).filter(|m| !m.is_empty()), stats: stats.clone(), count: (*count).clamp(0, 8) as u8, mustered: false, stock: crate::build::stock_of(shop), wares: Vec::new(), shop_day: 0, haggle: 0, markup: 0, haggled: false, lines: Vec::new(), every: 0, random_lines: false, said: 0, size: (*size).clamp(1, 3) as u8, faction: slug(faction), hurt: 0 });
                         }
                     } else {
                         let chest = (!contents.is_empty() || *lock > 0 || !key.trim().is_empty()).then(|| crate::model::Chest { items: contents.iter().filter_map(ThingDraft::item).collect(), lock: (*lock).clamp(0, 30) as i32, key: key.trim().to_string(), open: false });
@@ -1907,7 +1965,7 @@ impl World {
                 Effect::ThreadDone { text } => living.push(Living::ThreadDone(text.trim().to_lowercase())),
                 Effect::Threat { name, what, rumour, hours } => living.push(Living::Threat(name.trim().to_string(), what.trim().to_string(), rumour.trim().to_string(), hours.as_f64().unwrap_or(24.0).clamp(0.5, 24.0 * 30.0))),
                 Effect::ThreatEnd { name } => living.push(Living::ThreatEnd(name.trim().to_lowercase())),
-                Effect::Join { id } => joining.push(resolve(id)),
+                Effect::Join { id, mount, wage } => joining.push((resolve(id), *mount, (*wage).clamp(0, 100_000) as u32)),
                 Effect::Dismiss { id } => leaving.push(resolve(id)),
                 Effect::Time { hours } => passed += (hours.as_f64().unwrap_or(0.0).clamp(0.0, 240.0) * 60.0) as u32,
                 Effect::Gold { amount, to } => {
@@ -1926,8 +1984,12 @@ impl World {
                         location.marks.remove(at);
                     }
                 }
-                Effect::Travel { to, name, who, description } => {
+                Effect::Travel { to, name, who, description, hours } => {
                     travel_look = description.trim().to_string();
+                    // A long road takes its hours, half of them for a party that rides.
+                    let hours = hours.as_f64().unwrap_or(0.0).clamp(0.0, 24.0 * 30.0);
+                    let riding = self.companions.iter().any(|c| c.mount);
+                    passed += (hours * 60.0 / if riding { 2.0 } else { 1.0 }) as u32;
                     let to = slug(to);
                     if !to.is_empty() && to != here {
                         let heroes: Vec<usize> = if who.is_empty() { present.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
@@ -2012,7 +2074,7 @@ impl World {
                 }
                 Effect::Weather { weather } => location.weather = weather.trim().to_lowercase(),
                 Effect::Music { mood } => location.mood = mood.trim().to_lowercase(),
-                Effect::Edit { id, name, size, ac, hp, speed, xp, monster, blocking, sprite } => {
+                Effect::Edit { id, name, size, ac, hp, speed, xp, monster, blocking, sprite, prices } => {
                     let id = resolve(id);
                     if let Some(c) = location.creatures.iter_mut().find(|c| c.id == id) {
                         if let Some(name) = name.as_ref().filter(|n| !n.trim().is_empty()) {
@@ -2023,6 +2085,9 @@ impl World {
                         }
                         if let Some(sprite) = sprite.as_ref().filter(|s| !s.trim().is_empty()) {
                             c.sprite = slug(sprite);
+                        }
+                        if let Some(prices) = prices {
+                            c.markup = (*prices).clamp(-90, 500) as i16;
                         }
                         if let Some(monster) = monster {
                             c.monster = Some(monster.trim().to_lowercase().replace([' ', '_'], "-")).filter(|m| !m.is_empty());
@@ -2182,9 +2247,15 @@ impl World {
             }
         }
         let owner = self.owners.get(acting).cloned().unwrap_or_default();
-        for id in joining {
-            if let Err(why) = self.join(&id, &owner) {
-                notes.push(format!("join: {why}"));
+        for (id, mount, wage) in joining {
+            match self.join(&id, &owner) {
+                Ok(()) => {
+                    if let Some(c) = self.companions.last_mut() {
+                        c.mount = mount;
+                        c.wage = wage;
+                    }
+                }
+                Err(why) => notes.push(format!("join: {why}")),
             }
         }
         for id in leaving {
