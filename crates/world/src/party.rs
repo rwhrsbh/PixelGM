@@ -1993,6 +1993,26 @@ mod tests {
     }
 
     #[test]
+    fn a_road_meeting_is_not_lost_where_a_foe_waits_or_nobody_is_drawn() {
+        let mut w = world();
+        let home = w.current.clone();
+        let sprite = w.here().creatures[0].sprite.clone();
+        // The land set out from has a wolf drawn; the place gone to has nobody who could come
+        // and a foe already waiting.
+        w.locations.get_mut(&home).unwrap().wanderers = vec![crate::model::Wanderer { monster: "wolf".into(), name: "Grey wolf".into(), sprite: sprite.clone(), description: String::new() }];
+        let mut far = w.locations[&home].clone();
+        far.wanderers.clear();
+        far.finds.clear();
+        far.creatures.iter_mut().for_each(|c| c.attitude = Attitude::Neutral);
+        far.creatures[0].attitude = Attitude::Hostile;
+        w.locations.insert("far".into(), far);
+        w.road_trouble = true;
+        w.travel("far");
+        assert!(!w.road_trouble);
+        assert!(w.here().creatures.iter().any(|c| c.name == "Grey wolf" && c.attitude == Attitude::Hostile));
+    }
+
+    #[test]
     fn a_hidden_party_is_noticed_only_up_close_and_strikes_first() {
         let mut w = world();
         apply(&mut w, json!([{ "op": "attitude", "id": "cat", "attitude": "hostile" }, { "op": "hide" }]));
