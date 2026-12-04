@@ -135,7 +135,7 @@ pub fn hud(
 
     // What others have set about, and whatever else was said to the corner.
     for said in std::mem::take(&mut table.notices) {
-        let said = said.replace(world::prompt::GO_ON, "").trim().to_string();
+        let said = said.replace(world::prompt::GO_ON, "").replace(world::prompt::DEFEAT, "").trim().to_string();
         notices.push(format!("» {said}"), BRASS_LIGHT);
     }
 
