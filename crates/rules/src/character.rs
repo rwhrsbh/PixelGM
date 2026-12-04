@@ -167,7 +167,7 @@ pub struct LevelUp {
 /// An ability outside the book: one the game master invented for a character, or a secret
 /// skill earned by an unusual deed. It is put together from things the rules can carry out
 /// (harm, healing, a few plain numbers) and cut to what the character's level allows.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug, Default)]
 #[serde(default)]
 pub struct Feat {
     pub name: String,
@@ -295,6 +295,9 @@ pub struct Character {
     /// Levels of exhaustion, 0 to 6: each makes things worse, and the sixth kills.
     #[serde(default)]
     pub exhaustion: u8,
+    /// Inspiration the master gave: spent on a check or save that fails, for a second roll.
+    #[serde(default)]
+    pub inspiration: bool,
 }
 
 impl Character {
@@ -343,6 +346,7 @@ impl Character {
             advancing: None,
             look: Look::default(),
             exhaustion: 0,
+            inspiration: false,
         };
         character.max_hp = (class_data.hit_die as i32 + character.modifier(Ability::Con)).max(1);
         character.hp = character.max_hp;

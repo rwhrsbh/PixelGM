@@ -92,6 +92,7 @@ pub const OPS: &[Op] = &[
     Op { op: "exhaustion", label: T::FxExhaustion, group: 0, fields: &[f("who", T::FxExhaustionWho, Kind::Heroes), f("change", T::FxExhaustionChange, Kind::Number)] },
     Op { op: "gold", label: T::FxGold, group: 0, fields: &[f("amount", T::FxGoldAmount, Kind::Number), f("to", T::FxGoldTo, Kind::Hero)] },
     Op { op: "xp", label: T::FxXp, group: 0, fields: &[f("amount", T::FxXpAmount, Kind::Number)] },
+    Op { op: "hero", label: T::FxHero, group: 0, fields: &[f("who", T::FxHeroWho, Kind::Heroes), f("xp", T::FxHeroXp, Kind::Number), f("inspiration", T::FxHeroInspiration, Kind::Pick(&["", "true", "false"])), f("restore", T::FxHeroRestore, Kind::Pick(&["", "slots", "hit_dice", "feats", "all"])), f("stabilize", T::FxHeroStabilize, Kind::Bool), f("max_hp", T::FxHeroMaxHp, Kind::Number), f("scores.str", T::FxHeroStr, Kind::Number), f("scores.dex", T::FxHeroDex, Kind::Number), f("scores.con", T::FxHeroCon, Kind::Number), f("scores.int", T::FxHeroInt, Kind::Number), f("scores.wis", T::FxHeroWis, Kind::Number), f("scores.cha", T::FxHeroCha, Kind::Number), f("feat.name", T::FxHeroFeatName, Kind::Text), f("feat.description", T::FxHeroFeatDescription, Kind::Long), f("feat.dice", T::FxHeroFeatDice, Kind::Dice), f("feat.heals", T::FxHeroFeatHeals, Kind::Bool), f("feat.range", T::FxHeroFeatRange, Kind::Number), f("feat.uses", T::FxHeroFeatUses, Kind::Number), f("feat.ac", T::FxHeroFeatAc, Kind::Number), f("forget", T::FxHeroForget, Kind::Text)] },
     Op { op: "check", label: T::FxCheck, group: 0, fields: &[f("ability", T::FxCheckAbility, Kind::Pick(ABILITIES)), f("skill", T::FxCheckSkill, Kind::Text), f("dc", T::FxCheckDc, Kind::Number), f("success.narration", T::FxCheckSuccessNarration, Kind::Long), f("success.effects", T::FxCheckSuccessEffects, Kind::Steps), f("failure.narration", T::FxCheckFailureNarration, Kind::Long), f("failure.effects", T::FxCheckFailureEffects, Kind::Steps), f("who", T::FxCheckWho, Kind::Heroes), f("save", T::FxCheckSave, Kind::Bool), f("edge", T::FxCheckEdge, Kind::Pick(EDGES)), f("vs", T::FxCheckVs, Kind::Thing)] },
     Op { op: "deed", label: T::FxDeed, group: 0, fields: &[f("hero", T::FxDeedHero, Kind::Hero)] },
     Op { op: "revive", label: T::FxRevive, group: 0, fields: &[f("hero", T::FxReviveHero, Kind::Hero)] },
@@ -397,9 +398,10 @@ pub fn build(op: &Op, values: &std::collections::HashMap<&'static str, String>) 
                 effect["choices"] = json!(choices.into_iter().chain(std::iter::once(value)).collect::<Vec<_>>());
             }
         } else if let Some((branch, key)) = field.key.split_once('.') {
-            // Both halves of a branch, its words and its effects, go into one object.
+            // Both halves of a branch, its words and its effects, go into one object; the
+            // parts of a feat or of scores into theirs.
             if !effect[branch].is_object() {
-                effect[branch] = json!({ "narration": "", "effects": [] });
+                effect[branch] = if matches!(branch, "success" | "failure") { json!({ "narration": "", "effects": [] }) } else { json!({}) };
             }
             effect[branch][key] = value;
         } else {

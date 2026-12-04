@@ -107,6 +107,9 @@ fn column(mut egui: EguiContexts, game: Res<Game>, session: Res<Session>, settin
                         if world.tired() && !hero.dead {
                             ui.label(RichText::new(t(T::Tired)).color(c(WAX)));
                         }
+                        if hero.inspiration && !hero.dead {
+                            ui.label(RichText::new(format!("★ {}", t(T::Inspired))).color(c(BRASS_LIGHT)));
+                        }
                         if hero.exhaustion > 0 && !hero.dead {
                             ui.label(RichText::new(format!("{} {}", t(T::Exhaustion), hero.exhaustion)).color(c(WAX)));
                         }
