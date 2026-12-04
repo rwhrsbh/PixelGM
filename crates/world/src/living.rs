@@ -125,6 +125,18 @@ impl World {
     /// Nothing where the place is safe, where the master already set something hostile, or
     /// where it wrote nothing that could come.
     pub fn wander(&mut self, rng: &mut Rng) -> Option<Wandered> {
+        self.wander_in(rng, false)
+    }
+
+    /// What met the party on a journey, now that it has come where it was going: one of
+    /// those who wander this land, already drawn, or one of its happenings. `None` when the
+    /// land has nothing written that could come.
+    pub fn meet_on_road(&mut self, rng: &mut Rng) -> Option<Wandered> {
+        self.road_trouble = false;
+        self.wander_in(rng, true)
+    }
+
+    fn wander_in(&mut self, rng: &mut Rng, forced: bool) -> Option<Wandered> {
         if self.fight_in(&self.current) || self.party.is_empty() {
             return None;
         }
@@ -132,15 +144,16 @@ impl World {
         let here = self.current.clone();
         let (px, py) = self.player.cell();
         let place = self.locations.get(&here)?;
-        if place.danger == 0 || place.creatures.iter().any(|c| c.attitude == Attitude::Hostile) {
+        if (place.danger == 0 && !forced) || place.creatures.iter().any(|c| c.attitude == Attitude::Hostile) {
             return None;
         }
         let chance = place.danger.min(5) as u32 * if night { 10 } else { 5 };
-        if rng.die(100) > chance {
+        if !forced && rng.die(100) > chance {
             return None;
         }
-        // One in three is not a fight, while the master's lines last.
-        let comers: Vec<crate::model::Wanderer> = place.wanderers.clone();
+        // One in three is not a fight, while the master's lines last. What met the party on
+        // the road is one already drawn: there is no asking the master for it now.
+        let comers: Vec<crate::model::Wanderer> = place.wanderers.iter().filter(|c| !forced || self.sprites.contains_key(&c.sprite)).cloned().collect();
         if !place.finds.is_empty() && (comers.is_empty() || rng.die(3) == 1) {
             let place = self.locations.get_mut(&here)?;
             return Some(Wandered::Find(place.finds.remove(0)));

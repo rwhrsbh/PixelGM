@@ -41,7 +41,7 @@ const EFFECTS: &str = r##"EFFECTS change the world. Each is an object with "op":
   {"op": "time", "hours": 2} — time passes: a long talk, a search, a wait, a march (the clock also runs by itself, a minute a second)
   {"op": "gold", "amount": 25, "to": "hero name"} — coins: a hero is paid, finds or is given them; a negative amount is what they pay or lose
   {"op": "shake", "seconds": 1.5, "who": ["hero name"], "x": 0, "y": 0, "radius": 4} — the screen shakes for those who feel it: an earthquake, an explosion, a roar, a collapse, a giant's step, a heavy blow; "who" names the heroes, or a cell and a "radius" in cells limits it to those that near; with neither, everyone in this place
-  {"op": "travel", "to": "place_id", "name": "for a new place", "description": "what a new place looks like", "who": ["hero name"], "hours": 0} — heroes go to another place; "who" lists those who go, everyone here when left out; "hours" is how long the road takes on foot when it is a journey (half for a party with a mount), and the clock moves on by it
+  {"op": "travel", "to": "place_id", "name": "for a new place", "description": "what a new place looks like", "who": ["hero name"], "hours": 0} — heroes go to another place; "who" lists those who go, everyone here when left out; "hours" is how long the road takes on foot when it is a journey (half for a party with a mount), and the clock moves on by it; on a long road the game may roll that something meets the party, and brings it upon them where they arrive
   {"op": "animate", "id": "hero name|creature id|party", "motion": "jump|crouch|sit|lie|fall|shake|spin|strike|dance|wave|nod|bow|cower|stagger"} — someone moves their body
   {"op": "edit", "id": "…", "name": "…", "size": 2, "ac": 15, "hp": 40, "speed": 30, "xp": 200, "monster": "srd index", "blocking": true, "sprite": "…", "prices": -20} — a creature or thing here changes ("prices": a keeper's prices for good, in hundredths: -20 a fifth cheaper for a friend, 50 dearer for those it distrusts): only what is given (a beast grows, a guard is badly hurt for good, a door stops blocking)
   {"op": "action", "id": "…", "label": "what the players choose", "outcome": "what happens", "effects": [], "needs": "a thing's name", "spends": false, "remove": false} — something new can be done with a creature or thing here (a lever appears to pull, a statue to question); "remove": true takes it away
@@ -1131,6 +1131,10 @@ fn place_context(world: &World, id: &str, from: &str) -> String {
     for held in world.seized.iter().filter(|h| h.place == id) {
         let things: Vec<&str> = held.items.iter().map(|i| i.name.as_str()).collect();
         let _ = write!(text, "\n\nTHIS PLACE KEEPS WHAT WAS TAKEN FROM THE HEROES ({}). Put in \"props\" a container with \"id\": \"{}\" (a chest, a locker, a strongbox; it may be locked, with its key somewhere here or carried by a guard) where captors would keep it: the things go into it.", things.join(", "), held.id);
+    }
+    // Something met the party on the road: it comes upon them here, from what may wander.
+    if world.road_trouble {
+        text.push_str("\n\nSOMETHING MET THE PARTY ON THE ROAD HERE. Give this place at least one \"wanderers\" entry with its sprite drawn (beasts, bandits, a patrol, as fits the land) or a \"finds\" line: the game brings it upon the party as it arrives.");
     }
     let recent: Vec<&str> = world.story.log.iter().rev().take(4).map(|l| l.text.as_str()).collect();
     if !recent.is_empty() {
