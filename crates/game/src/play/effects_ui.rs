@@ -159,6 +159,10 @@ pub fn describe(effect: &Value, world: &World, lang: Lang) -> String {
     let mut parts = Vec::new();
     for field in op.fields {
         let value = match field.kind {
+            Kind::Cell if field.key == "to" => match effect["to"].as_array().map(Vec::as_slice) {
+                Some([x, y, ..]) => Value::String(format!("({x}, {y})")),
+                _ => Value::Null,
+            },
             Kind::Cell => match (effect.get("x"), effect.get("y")) {
                 (Some(x), Some(y)) => Value::String(format!("({x}, {y})")),
                 _ => Value::Null,
