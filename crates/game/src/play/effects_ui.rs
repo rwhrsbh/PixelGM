@@ -79,7 +79,8 @@ pub const GROUPS: [T; 7] = [T::FxGroupParty, T::FxGroupThings, T::FxGroupMap, T:
 pub const OPS: &[Op] = &[
     Op { op: "damage", label: T::FxDamage, group: 0, fields: &[f("amount", T::FxDamageAmount, Kind::Dice), f("id", T::FxDamageId, Kind::Someone), f("save", T::FxDamageSave, Kind::Pick(SAVES)), f("dc", T::FxDamageDc, Kind::Number), f("half", T::FxDamageHalf, Kind::Bool)] },
     Op { op: "heal", label: T::FxHeal, group: 0, fields: &[f("amount", T::FxHealAmount, Kind::Dice), f("id", T::FxHealId, Kind::Someone)] },
-    Op { op: "give", label: T::FxGive, group: 0, fields: &[f("name", T::FxGiveName, Kind::Text), f("description", T::FxGiveDescription, Kind::Text), f("kind", T::FxGiveKind, Kind::Pick(KINDS)), f("heal", T::FxGiveHeal, Kind::Dice), f("damage", T::FxGiveDamage, Kind::Dice), f("gear", T::FxGiveGear, Kind::Text), f("bonus", T::FxGiveBonus, Kind::Number), f("rarity", T::FxGiveRarity, Kind::Pick(RARITIES)), f("price", T::FxGivePrice, Kind::Number), f("to", T::FxGiveTo, Kind::Hero)] },
+    Op { op: "give", label: T::FxGive, group: 0, fields: &[f("name", T::FxGiveName, Kind::Text), f("description", T::FxGiveDescription, Kind::Text), f("kind", T::FxGiveKind, Kind::Pick(KINDS)), f("heal", T::FxGiveHeal, Kind::Dice), f("damage", T::FxGiveDamage, Kind::Dice), f("gear", T::FxGiveGear, Kind::Text), f("bonus", T::FxGiveBonus, Kind::Number), f("rarity", T::FxGiveRarity, Kind::Pick(RARITIES)), f("price", T::FxGivePrice, Kind::Number), f("cursed", T::FxGiveCursed, Kind::Bool), f("true_name", T::FxGiveTrueName, Kind::Text), f("true_description", T::FxGiveTrueDescription, Kind::Long), f("to", T::FxGiveTo, Kind::Hero)] },
+    Op { op: "item", label: T::FxItem, group: 0, fields: &[f("name", T::FxItemName, Kind::Text), f("who", T::FxItemWho, Kind::Heroes), f("reveal", T::FxItemReveal, Kind::Bool), f("cursed", T::FxItemCursed, Kind::Pick(&["", "true", "false"])), f("rename", T::FxItemRename, Kind::Text), f("description", T::FxItemDescription, Kind::Long)] },
     Op { op: "stash", label: T::FxStash, group: 1, fields: &[f("id", T::FxStashId, Kind::Thing), f("name", T::FxStashName, Kind::Text), f("description", T::FxStashDescription, Kind::Text), f("kind", T::FxStashKind, Kind::Pick(KINDS)), f("heal", T::FxStashHeal, Kind::Dice), f("damage", T::FxStashDamage, Kind::Dice), f("price", T::FxStashPrice, Kind::Number)] },
     Op { op: "rest", label: T::FxRest, group: 0, fields: &[f("kind", T::FxRestKind, Kind::Pick(&["long", "short"]))] },
     Op { op: "peace", label: T::FxPeace, group: 1, fields: &[] },
@@ -158,6 +159,10 @@ pub fn describe(effect: &Value, world: &World, lang: Lang) -> String {
     let mut parts = Vec::new();
     for field in op.fields {
         let value = match field.kind {
+            Kind::Cell if field.key == "to" => match effect["to"].as_array().map(Vec::as_slice) {
+                Some([x, y, ..]) => Value::String(format!("({x}, {y})")),
+                _ => Value::Null,
+            },
             Kind::Cell => match (effect.get("x"), effect.get("y")) {
                 (Some(x), Some(y)) => Value::String(format!("({x}, {y})")),
                 _ => Value::Null,

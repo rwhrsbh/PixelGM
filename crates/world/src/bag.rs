@@ -540,7 +540,21 @@ impl World {
 
     /// The best eye among the heroes here, as a number to beat: ten and their Perception.
     fn passive_perception(&self) -> i32 {
-        (0..self.party.len()).filter(|i| !self.party[*i].dead && self.takes_part(*i)).map(|i| 10 + self.party[i].check_bonus(rules::Ability::Wis, Some("perception"))).max().unwrap_or(10)
+        // In the dark, an eye that cannot see in it is five worse.
+        (0..self.party.len()).filter(|i| !self.party[*i].dead && self.takes_part(*i)).map(|i| 10 + self.party[i].check_bonus(rules::Ability::Wis, Some("perception")) - if self.sees(i) { 0 } else { 5 }).max().unwrap_or(10)
+    }
+
+    /// Whether a hero can see here: by daylight or dusk, by a light someone with it holds,
+    /// or by eyes made for the dark.
+    pub fn sees(&self, hero: usize) -> bool {
+        let dark = self.here().light == "dark";
+        if !dark {
+            return true;
+        }
+        let race = self.party.get(hero).map(|h| h.race.to_lowercase()).unwrap_or_default();
+        let darkvision = ["dwarf", "elf", "gnome", "half-elf", "half-orc", "tiefling", "drow", "orc"].iter().any(|r| race.contains(r));
+        let lit = (0..self.party.len()).any(|i| self.takes_part(i) && self.held_light(i).is_some());
+        darkvision || lit
     }
 
     /// What the party notices of the secrets around it, and the traps it walks into. Each
@@ -757,6 +771,14 @@ impl World {
             if armour || !allowed {
                 return false;
             }
+        }
+        // Cursed gear stays on: nothing comes off its slot, and nothing takes its place.
+        let cursed = |h: usize, slot: Slot| {
+            let Some(index) = self.party.get(h).and_then(|hero| worn(hero, slot)) else { return false };
+            self.story.bags.get(h).is_some_and(|b| b.worn_as.iter().any(|i| i.cursed && i.gear.as_deref() == Some(index.as_str())))
+        };
+        if matches!(held, Held::Worn(h, slot) if cursed(*h, *slot)) || matches!(to, Spot::Worn(h, slot) if cursed(h, slot)) {
+            return false;
         }
         let party = &mut self.party;
         let story = &mut self.story.bags[bag];

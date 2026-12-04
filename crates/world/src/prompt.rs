@@ -13,6 +13,8 @@ const FIGHTERS: &str = r##"A creature that might fight needs numbers. Give "mons
 /// How the master changes the world. Shared by drawing (prepared actions) and by play.
 const EFFECTS: &str = r##"EFFECTS change the world. Each is an object with "op":
   {"op": "remove", "id": "…"} — a prop or creature leaves the scene
+  {"op": "item", "name": "a thing's name", "who": ["hero name"], "reveal": true, "cursed": false, "rename": "…", "description": "…"} — a thing the heroes carry changes: "reveal" tells what it truly is (after an Arcana check, an identify spell, a sage's help, or once worn and its power felt), "cursed" true or false lays or lifts a curse, or it is renamed or described anew
+  A thing given, stashed or sold may be MAGIC that is not plain at first: write "name" and "description" as the players see it ("a tarnished ring") and "true_name" and "true_description" for what it is ("Ring of Spite: whoever wears it…"); it stays unknown until you "reveal" it. "cursed": true makes worn gear impossible to take off until the curse is lifted
   {"op": "give", "name": "…", "description": "…", "kind": "weapon|armor|light|potion|food|throwable|key|tool|junk|quest", "size": [1, 2], "heal": "2d4+2", "damage": "1d6", "light": 4, "rows": ["…"]} — the party gains an item. "rows" is REQUIRED on every "give" and on every thing in a container's "contents": always draw the thing yourself — 16 rows of 16 palette characters for each cell of its size, '0' transparent, the thing filling most of the picture, recognisable at a glance — the player sees it in the bag and on the ground, and a thing without a picture is a mistake. The rest besides name is optional: "size" is cells across and down in the bag (1 to 4), "heal" what drinking or eating it heals, "damage" what throwing it does, "light" how many cells it lights when held, "rows" your picture of it (required), 16 pixels to a cell; a weapon, armour or shield the hero can wield or wear ALWAYS takes "kind": "weapon" or "armor" and "gear": the D&D 5e SRD index it works as (longsword, dagger, greataxe, shortbow, leather-armor, chain-mail, breastplate, plate-armor, shield, …) — its own name and picture stay, the rules come from that index; "bonus": 1 to 3 makes it that much better than the book's (to hit and to damage, or to armour) — the game holds it to what the party's level allows; "rarity": "uncommon|rare|legendary" for a thing out of the ordinary; "price": what it is worth in coins
   {"op": "take", "name": "…"} — the party loses an item (used up, given away, broken)
   {"op": "seize", "who": ["hero name"], "what": "all|gear", "names": ["…"], "into": "container id", "place": "place id"} — things are TAKEN FROM heroes and kept: "all" their things, "gear" what they wield and wear, or only the "names"; what is worn comes off first. They go into the container "into" (a chest, a locker, a guard's sack): one here, one you "spawn" in the same answer, or one in "place" — a place not drawn yet that the party "travel"s to; there it is drawn with that container, and the things go in. With no "into" they are gone for good. "who" left out: those whose deed you answer
@@ -343,6 +345,19 @@ pub fn frame(world: &World) -> String {
     text
 }
 
+/// A thing as the master sees it: what the players see, and what it truly is.
+fn about_item(item: &crate::story::Item) -> String {
+    let mut told = if item.count > 1 { format!("{} x{}", item.name, item.count) } else { item.name.clone() };
+    if item.unidentified() {
+        let truly = [item.true_name.as_str(), item.true_description.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(": ");
+        told.push_str(&format!(" (unidentified; truly {truly})"));
+    }
+    if item.cursed {
+        told.push_str(" (cursed)");
+    }
+    told
+}
+
 fn attitude_word(attitude: Attitude) -> &'static str {
     match attitude {
         Attitude::Friendly => "friendly",
@@ -541,10 +556,13 @@ fn situation(world: &World, recent: std::ops::RangeFrom<usize>) -> String {
             let state = if hero.dead { " (dead)".to_string() } else { format!(", {} of {} hit points", hero.hp, hero.max_hp) };
             let index = world.party.iter().position(|h| std::ptr::eq(h, hero)).unwrap_or(0);
             let light = world.held_light(index).map(|l| format!("{} (lit, in hand)", l.name)).unwrap_or_default();
-            let bag: Vec<String> = world.story.bags.get(index).map(|b| b.inventory.iter().map(|i| if i.count > 1 { format!("{} x{}", i.name, i.count) } else { i.name.clone() }).collect()).unwrap_or_default();
+            let bag: Vec<String> = world.story.bags.get(index).map(|b| b.inventory.iter().map(about_item).collect()).unwrap_or_default();
             let bag = if bag.is_empty() { "nothing".to_string() } else { bag.join(", ") };
             let gear = [hero.weapons.join(", "), hero.armor.clone().unwrap_or_default(), if hero.shield { "shield".to_string() } else { String::new() }, light].into_iter().filter(|g| !g.is_empty()).collect::<Vec<_>>().join("; ");
             let gear = if gear.is_empty() { "nothing".to_string() } else { gear };
+            // Gear of the master's own making, by its own name.
+            let own: Vec<String> = world.story.bags.get(index).map(|b| b.worn_as.iter().map(about_item).collect()).unwrap_or_default();
+            let gear = if own.is_empty() { gear } else { format!("{gear} (which are: {})", own.join(", ")) };
             // What has come over the hero, and for how long.
             let now = world.clock;
             let on: Vec<String> = world

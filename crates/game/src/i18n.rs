@@ -670,6 +670,16 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxGiveCursed: "Проклята (не снять)", "Cursed (will not come off)";
+    FxGiveTrueName: "Истинное название (пока не опознана)", "True name (until identified)";
+    FxGiveTrueDescription: "Что она на самом деле", "What it truly is";
+    FxItem: "Изменить вещь героя", "Change a hero's thing";
+    FxItemName: "Название вещи", "The thing's name";
+    FxItemWho: "У кого (пусто — у всех)", "Whose (empty: anyone's)";
+    FxItemReveal: "Опознать", "Identify it";
+    FxItemCursed: "Проклятие (true — наложить, false — снять)", "Curse (true lays it, false lifts it)";
+    FxItemRename: "Новое название", "New name";
+    FxItemDescription: "Новое описание", "New description";
     FxHero: "Изменить героя", "Change a hero";
     FxHeroWho: "Кого (пусто — действующих)", "Who (empty: those acting)";
     FxHeroXp: "Опыт только ему", "Experience for this hero";

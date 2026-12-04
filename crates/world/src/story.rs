@@ -446,6 +446,24 @@ pub enum Effect {
         #[serde(default)]
         stabilize: bool,
     },
+    /// A thing a hero has changes: it is identified, cursed or freed of its curse, renamed
+    /// or described anew.
+    Item {
+        /// The thing's name, as the players know it or as it truly is.
+        name: String,
+        /// The heroes whose things are looked through; everyone's when empty.
+        #[serde(default, deserialize_with = "names_or_one")]
+        who: Vec<String>,
+        /// It is known for what it is.
+        #[serde(default)]
+        reveal: bool,
+        #[serde(default, deserialize_with = "lenient_yes_no")]
+        cursed: Option<bool>,
+        #[serde(default)]
+        rename: String,
+        #[serde(default)]
+        description: String,
+    },
     /// Heroes grow wearier, or rest it off: levels of exhaustion up (or down, negative).
     Exhaustion {
         #[serde(default, deserialize_with = "names_or_one")]
@@ -818,9 +836,35 @@ pub struct Item {
     pub damage: String,
     #[serde(default)]
     pub light: u8,
+    /// Once worn, it will not come off until the curse is lifted.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cursed: bool,
+    /// What it truly is, while nobody knows: its name and what it does, told when it is
+    /// identified. Empty for a thing that is what it looks like.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub true_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub true_description: String,
 }
 
 impl Item {
+    /// Whether it is still not known for what it is.
+    pub fn unidentified(&self) -> bool {
+        !self.true_name.is_empty() || !self.true_description.is_empty()
+    }
+
+    /// It is known now for what it is.
+    pub fn reveal(&mut self) {
+        if !self.true_name.trim().is_empty() {
+            self.name = std::mem::take(&mut self.true_name);
+        }
+        if !self.true_description.trim().is_empty() {
+            self.description = std::mem::take(&mut self.true_description);
+        }
+        self.true_name.clear();
+        self.true_description.clear();
+    }
+
     /// The thing as the master would write it in "give", "contents" or "shop".
     pub fn as_draft(&self) -> Value {
         let mut draft = serde_json::json!({ "name": self.name, "description": self.description, "kind": self.kind, "rows": self.rows, "heal": self.heal, "damage": self.damage, "price": self.price, "rarity": self.rarity });
@@ -832,6 +876,13 @@ impl Item {
         }
         if self.light > 0 {
             draft["light"] = self.light.into();
+        }
+        if self.cursed {
+            draft["cursed"] = true.into();
+        }
+        if self.unidentified() {
+            draft["true_name"] = self.true_name.clone().into();
+            draft["true_description"] = self.true_description.clone().into();
         }
         draft
     }
@@ -871,6 +922,11 @@ pub struct ItemTraits {
     pub rarity: String,
     /// How much better than the book's a weapon or armour is: +1 to +3.
     pub bonus: Value,
+    /// Once worn it will not come off.
+    pub cursed: bool,
+    /// What it truly is, kept from the players until it is identified.
+    pub true_name: String,
+    pub true_description: String,
 }
 
 impl ItemTraits {
@@ -1040,6 +1096,9 @@ impl ThingDraft {
             heal: traits.heal.trim().to_string(),
             damage: traits.damage.trim().to_string(),
             light: traits.light(),
+            cursed: traits.cursed,
+            true_name: traits.true_name.trim().to_string(),
+            true_description: traits.true_description.trim().to_string(),
         })
     }
 }
@@ -1585,6 +1644,37 @@ impl World {
                     }
                     continue;
                 }
+                Effect::Item { name, who, reveal, cursed, rename, description } => {
+                    self.ensure_bags();
+                    let heroes: Vec<usize> = if who.is_empty() { (0..self.party.len()).collect() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
+                    let wanted = name.trim().to_lowercase();
+                    let mut found = false;
+                    for i in heroes {
+                        let Some(bag) = self.story.bags.get_mut(i) else { continue };
+                        for item in bag.inventory.iter_mut().chain(bag.held.iter_mut()).chain(bag.worn_as.iter_mut()) {
+                            if item.name.to_lowercase() != wanted && item.true_name.to_lowercase() != wanted {
+                                continue;
+                            }
+                            found = true;
+                            if *reveal {
+                                item.reveal();
+                            }
+                            if let Some(cursed) = cursed {
+                                item.cursed = *cursed;
+                            }
+                            if !rename.trim().is_empty() {
+                                item.name = rename.trim().to_string();
+                            }
+                            if !description.trim().is_empty() {
+                                item.description = description.trim().to_string();
+                            }
+                        }
+                    }
+                    if !found {
+                        notes.push(format!("item: the heroes have nothing called '{name}'"));
+                    }
+                    continue;
+                }
                 Effect::Exhaustion { who, change } => {
                     let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
                     for i in heroes {
@@ -2032,7 +2122,7 @@ impl World {
                         None => notes.push(format!("lines: no creature called '{id}' is here")),
                     }
                 }
-                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Hero { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
+                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Hero { .. } | Effect::Item { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
                 Effect::Wait { .. } | Effect::Set { .. } | Effect::Add { .. } | Effect::If { .. } | Effect::Random { .. } | Effect::Repeat { .. } | Effect::Script { .. } | Effect::Define { .. } => {}
             }
         }
