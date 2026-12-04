@@ -3,6 +3,7 @@
 //! three — and lies where it was put. Weapons, armour and shields in the bag can be put on a
 //! hero, and what a hero wears can be taken off into the bag.
 
+use serde_json::json;
 use crate::model::World;
 use crate::story::{Bag, Item};
 use rules::{Character, srd, tr};
@@ -576,8 +577,9 @@ impl World {
         let mut told = Vec::new();
         for (note, effects, marked) in fired {
             if marked {
-                if let Some(secret) = self.locations.get(&here).and_then(|p| p.secrets.iter().find(|s| s.note == note)).map(|s| (s.x, s.y)) {
-                    self.apply(&[crate::story::Effect::Mark { id: String::new(), x: secret.0 as i64, y: secret.1 as i64, kind: "trap".into(), color: "#c03020".into() }], None);
+                if let Some(secret) = self.locations.get(&here).and_then(|p| p.secrets.iter().find(|s| s.note == note)).cloned() {
+                    self.apply(&[crate::story::Effect::Mark { id: String::new(), x: secret.x as i64, y: secret.y as i64, kind: "trap".into(), color: "#c03020".into() }], None);
+                    self.disarmable(&here, &secret);
                 }
             } else {
                 self.apply(&effects, None);
@@ -589,6 +591,29 @@ impl World {
 }
 
 impl World {
+    /// A trap that was seen can be dealt with: a careful hand takes it apart, a clumsy one
+    /// sets it off. It stands on its cell as a thing to act on until it is done.
+    fn disarmable(&mut self, place: &str, secret: &crate::model::Secret) {
+        let russian = self.language.to_lowercase().starts_with("ru") || self.language.contains("усск");
+        let id = format!("trap_{}_{}", secret.x, secret.y);
+        let gone = [json!({ "op": "remove", "id": "self" }), json!({ "op": "clean", "x": secret.x, "y": secret.y })];
+        let sprung: Vec<serde_json::Value> = secret.effects.iter().filter_map(|e| serde_json::to_value(e).ok()).chain(gone.iter().cloned()).collect();
+        let (label, name, trying, done, failed) = if russian {
+            ("Обезвредить", "Ловушка", "Вы осторожно беретесь за механизм.", "Механизм разобран, ловушка больше не опасна.", "Рука дрогнула — ловушка срабатывает!")
+        } else {
+            ("Disarm it", "Trap", "You set to work on the mechanism, carefully.", "Taken apart: the trap is harmless now.", "A slip of the hand, and the trap goes off!")
+        };
+        let check = json!({ "op": "check", "ability": "dex", "skill": "sleight-of-hand", "dc": secret.dc.max(10),
+            "success": { "narration": done, "effects": gone }, "failure": { "narration": failed, "effects": sprung } });
+        let draft = crate::story::ActionDraft { label: label.to_string(), outcome: trying.to_string(), effects: vec![check], ..Default::default() };
+        let actions = crate::story::read_actions(&[draft], &mut Vec::new());
+        let Some(location) = self.locations.get_mut(place) else { return };
+        if location.props.iter().any(|p| p.id == id) {
+            return;
+        }
+        location.props.push(crate::model::Prop { id, name: name.to_string(), description: secret.note.clone(), x: secret.x, y: secret.y, blocking: false, sprite: crate::base::MARKER_SPRITE.to_string(), actions, body: None, chest: None, size: 1 });
+    }
+
     /// Takes things from a hero: "all" of it, the "gear" it wields and wears, or the things
     /// named. What is worn is taken off first. Gives what was taken, each as itself.
     pub fn seize_from(&mut self, hero: usize, what: &str, names: &[String]) -> Vec<Item> {

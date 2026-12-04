@@ -418,6 +418,34 @@ pub enum Effect {
         #[serde(default)]
         id: String,
     },
+    /// A hero changes: an ability of its own given or taken away, scores, hit points or
+    /// experience of its own, spent things given back, inspiration, a dying hero saved.
+    Hero {
+        #[serde(default, deserialize_with = "names_or_one")]
+        who: Vec<String>,
+        #[serde(default)]
+        feat: Option<rules::Feat>,
+        /// The name of an ability of its own taken away.
+        #[serde(default)]
+        forget: String,
+        /// Added to scores: {"str": 2}.
+        #[serde(default)]
+        scores: std::collections::BTreeMap<String, i64>,
+        /// Added to the most hit points it can have.
+        #[serde(default, deserialize_with = "lenient_int")]
+        max_hp: i64,
+        /// Experience for this hero alone.
+        #[serde(default, deserialize_with = "lenient_int")]
+        xp: i64,
+        /// "slots", "hit_dice", "feats" or "all": given back as after a long rest.
+        #[serde(default)]
+        restore: String,
+        #[serde(default, deserialize_with = "lenient_yes_no")]
+        inspiration: Option<bool>,
+        /// A dying hero stops dying.
+        #[serde(default)]
+        stabilize: bool,
+    },
     /// Heroes grow wearier, or rest it off: levels of exhaustion up (or down, negative).
     Exhaustion {
         #[serde(default, deserialize_with = "names_or_one")]
@@ -614,6 +642,20 @@ pub(crate) fn lenient_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>
     Ok(match Value::deserialize(d)? {
         Value::Number(n) => n.as_f64().map(|f| f.round() as i64),
         Value::String(s) => s.trim().parse::<f64>().ok().map(|f| f.round() as i64),
+        _ => None,
+    })
+}
+
+/// Yes or no however it was written: true, "true", "yes", "no", 1, 0; nothing when not said.
+pub(crate) fn lenient_yes_no<'de, D: Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    Ok(match Value::deserialize(d)? {
+        Value::Bool(b) => Some(b),
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0),
+        Value::String(s) => match s.trim().to_lowercase().as_str() {
+            "true" | "yes" | "on" | "да" => Some(true),
+            "false" | "no" | "off" | "нет" => Some(false),
+            _ => None,
+        },
         _ => None,
     })
 }
@@ -1329,7 +1371,27 @@ impl World {
                             self.heal_hero(hero, healed);
                         }
                         None => {
-                            self.heal_party(amount, &mut Rng::from_clock());
+                            let id = resolve(id);
+                            let healed = rules::Dice::parse(amount, 0).map_or(0, |d| d.roll(&mut Rng::from_clock())).clamp(0, self.story_cap());
+                            let companion = self.companions.iter().position(|c| c.creature.id == id || slug(&c.creature.name) == id);
+                            if !id.is_empty() && self.here().creatures.iter().any(|c| c.id == id) {
+                                // A creature here mends: in the fight, or what it carries from before.
+                                if let Some(fighter) = self.fighter_mut(&id) {
+                                    fighter.mend(healed);
+                                } else if let Some(c) = self.locations.get_mut(&self.current.clone()).and_then(|l| l.creatures.iter_mut().find(|c| c.id == id)) {
+                                    c.hurt = (c.hurt - healed).max(0);
+                                }
+                            } else if let Some(n) = companion.filter(|_| !id.is_empty()) {
+                                match self.fighter_mut(&format!("ally_{n}")) {
+                                    Some(fighter) => fighter.mend(healed),
+                                    None => {
+                                        let c = &mut self.companions[n];
+                                        c.hp = (c.hp + healed).min(c.max_hp);
+                                    }
+                                }
+                            } else {
+                                self.heal_party(amount, &mut Rng::from_clock());
+                            }
                         }
                     }
                     continue;
@@ -1461,6 +1523,65 @@ impl World {
                             Some(i) => self.refit_hold(i),
                             None => self.refit_creature(&target),
                         }
+                    }
+                    continue;
+                }
+                Effect::Hero { who, feat, forget, scores, max_hp, xp, restore, inspiration, stabilize } => {
+                    let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
+                    let limits = self.limited();
+                    let xp_cap = self.story_xp_cap();
+                    for i in heroes {
+                        let Some(hero) = self.party.get_mut(i) else { continue };
+                        if let Some(feat) = feat.clone() {
+                            hero.grant(feat, limits);
+                        }
+                        if !forget.trim().is_empty() {
+                            hero.feats.retain(|f| !f.name.eq_ignore_ascii_case(forget.trim()));
+                        }
+                        for (ability, change) in scores {
+                            if let Some(a) = Ability::from_index(&ability.trim().to_lowercase().chars().take(3).collect::<String>()) {
+                                let score = &mut hero.scores[a as usize];
+                                *score = (*score as i64 + change).clamp(1, 30) as i32;
+                            }
+                        }
+                        if *max_hp != 0 {
+                            hero.max_hp = (hero.max_hp as i64 + max_hp).clamp(1, 999) as i32;
+                            hero.hp = (hero.hp as i64 + max_hp.max(&0)).min(hero.max_hp as i64) as i32;
+                        }
+                        let restore = restore.trim().to_lowercase();
+                        if matches!(restore.as_str(), "slots" | "all") {
+                            hero.slots_used = [0; 9];
+                        }
+                        if matches!(restore.as_str(), "hit_dice" | "hit-dice" | "all") {
+                            hero.hit_dice_used = 0;
+                        }
+                        if matches!(restore.as_str(), "feats" | "all") {
+                            hero.feats.iter_mut().for_each(|f| f.used = 0);
+                        }
+                        if let Some(inspired) = inspiration {
+                            hero.inspiration = *inspired;
+                        }
+                        if *stabilize && !hero.dead {
+                            hero.death = Default::default();
+                        }
+                        let name = hero.name.clone();
+                        let ups = if *xp > 0 { hero.gain_xp((*xp).min(xp_cap) as u32) } else { Vec::new() };
+                        self.level_ups.extend(ups.into_iter().map(|u| (name.clone(), u)));
+                        // A fight going on fights with the hero as it is now.
+                        let id = format!("hero_{i}");
+                        let character = self.party[i].clone();
+                        if let Some(fight) = self.fight.as_mut().filter(|f| f.index_of(&id).is_some()) {
+                            fight.refit(&id, &character);
+                        }
+                        if let Some(fighter) = self.fighter_mut(&id) {
+                            fighter.max_hp = character.max_hp;
+                            fighter.hp = fighter.hp.min(character.max_hp);
+                            if *stabilize && fighter.hp <= 0 && !fighter.dead {
+                                fighter.stable = true;
+                                fighter.death = Default::default();
+                            }
+                        }
+                        self.refit_hold(i);
                     }
                     continue;
                 }
@@ -1911,7 +2032,7 @@ impl World {
                         None => notes.push(format!("lines: no creature called '{id}' is here")),
                     }
                 }
-                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
+                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Hero { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
                 Effect::Wait { .. } | Effect::Set { .. } | Effect::Add { .. } | Effect::If { .. } | Effect::Random { .. } | Effect::Repeat { .. } | Effect::Script { .. } | Effect::Define { .. } => {}
             }
         }

@@ -427,6 +427,7 @@ impl World {
             None => check.difficulty,
         };
         let tired = self.tired();
+        let mut inspired: Vec<usize> = Vec::new();
         let mut rolls: Vec<(String, Roll)> = rollers
             .iter()
             .map(|i| {
@@ -442,12 +443,23 @@ impl World {
                 if tired {
                     roll.bonus -= 2;
                 }
+                // Inspiration is spent on a roll that fails, for a second one.
+                if !b.fails && hero.inspiration && roll.total() < difficulty {
+                    inspired.push(*i);
+                    roll = Roll::d20(rng, bonus(hero), edge);
+                    if tired {
+                        roll.bonus -= 2;
+                    }
+                }
                 (hero.name.clone(), roll)
             })
             .collect();
         if rolls.is_empty() {
             // No party yet: a plain d20.
             rolls.push((String::new(), Roll::d20(rng, 0, check.edge)));
+        }
+        for i in inspired {
+            self.party[i].inspiration = false;
         }
         let passed = rolls.iter().filter(|(_, r)| r.total() >= difficulty).count();
         let success = passed * 2 >= rolls.len() && passed > 0;
@@ -468,10 +480,18 @@ impl World {
     }
 
     /// A hero's saving throw against a difficulty, with what has come over it.
-    pub(crate) fn hero_saves(&self, hero: usize, ability: Ability, dc: i32, rng: &mut Rng) -> bool {
+    pub(crate) fn hero_saves(&mut self, hero: usize, ability: Ability, dc: i32, rng: &mut Rng) -> bool {
         let Some(h) = self.party.get(hero) else { return false };
         let b = rules::condition::bearing(&self.conditions_of(&h.name), h.exhaustion, ability as usize, true);
-        !b.fails && Roll::d20(rng, h.save_bonus(ability), Edge::of(b.advantage, b.disadvantage)).total() >= dc
+        let edge = Edge::of(b.advantage, b.disadvantage);
+        let saved = !b.fails && Roll::d20(rng, h.save_bonus(ability), edge).total() >= dc;
+        if saved || b.fails || !h.inspiration {
+            return saved;
+        }
+        // Inspiration gives a failed save a second roll.
+        let again = Roll::d20(rng, h.save_bonus(ability), edge).total() >= dc;
+        self.party[hero].inspiration = false;
+        again
     }
 
     /// One who fights, to be changed: the story's wounds and mending go to the fight while
@@ -541,8 +561,12 @@ impl World {
     }
 
     /// Experience from the story, capped so a generous master cannot skip levels.
+    pub(crate) fn story_xp_cap(&self) -> i64 {
+        if self.limited() { (STORY_XP_PER_LEVEL * self.party_level()) as i64 } else { 100_000 }
+    }
+
     pub(crate) fn award_story_xp(&mut self, amount: i64) -> Vec<(String, LevelUp)> {
-        let most = if self.limited() { (STORY_XP_PER_LEVEL * self.party_level()) as i64 } else { 100_000 };
+        let most = self.story_xp_cap();
         let capped = amount.clamp(0, most) as u32;
         self.award_xp(capped)
     }
@@ -1788,6 +1812,52 @@ mod tests {
         let fight = w.fight.as_ref().unwrap();
         let cat = &fight.combatants[fight.index_of("cat").unwrap()];
         assert!(cat.surprised || (fight.actor().id == "cat" && !cat.action_left));
+    }
+
+    #[test]
+    fn the_master_can_change_a_hero_in_every_way() {
+        let mut w = world();
+        let (str_before, max_before) = (w.party[0].scores[0], w.party[0].max_hp);
+        w.party[0].slots_used[0] = 2;
+        apply(&mut w, json!([{ "op": "hero", "who": "Brak", "scores": { "str": 2 }, "max_hp": 3, "inspiration": "true", "restore": "all", "xp": 400,
+            "feat": { "name": "Stone Skin", "description": "Hard as rock", "ac": 1 } }]));
+        let hero = &w.party[0];
+        assert_eq!(hero.scores[0], str_before + 2);
+        assert!(hero.max_hp >= max_before + 3);
+        assert!(hero.inspiration && hero.slots_used[0] == 0 && hero.xp > 0);
+        assert!(hero.feats.iter().any(|f| f.name == "Stone Skin"));
+        apply(&mut w, json!([{ "op": "hero", "who": "Brak", "forget": "stone skin", "inspiration": false }]));
+        assert!(w.party[0].feats.is_empty() && !w.party[0].inspiration);
+    }
+
+    #[test]
+    fn inspiration_gives_a_failed_check_a_second_roll_and_is_spent() {
+        let mut w = world();
+        w.party[0].inspiration = true;
+        apply(&mut w, json!([{ "op": "check", "ability": "str", "dc": 40 }]));
+        w.roll_check(&mut Rng::seeded(1)).unwrap();
+        assert!(!w.party[0].inspiration);
+    }
+
+    #[test]
+    fn a_creature_and_a_companion_can_be_mended() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "damage", "id": "cat", "amount": "1" }]));
+        let hurt = w.here().creatures.iter().find(|c| c.id == "cat").unwrap().hurt;
+        apply(&mut w, json!([{ "op": "heal", "id": "cat", "amount": "5" }]));
+        let cat = w.here().creatures.iter().find(|c| c.id == "cat");
+        assert!(cat.is_none_or(|c| c.hurt < hurt || hurt == 0), "mended, unless the blow killed it");
+    }
+
+    #[test]
+    fn a_trap_seen_in_time_can_be_disarmed_or_set_off() {
+        let mut w = world();
+        let (x, y) = w.player.cell();
+        let (x, y) = (x as i64 + 1, y as i64);
+        apply(&mut w, json!([{ "op": "secret", "x": x, "y": y, "dc": 1, "kind": "trap", "note": "a needle", "effects": [{ "op": "damage", "amount": "3" }] }]));
+        w.notice();
+        let trap = w.here().props.iter().find(|p| p.id == format!("trap_{x}_{y}")).expect("a trap to act on");
+        assert_eq!(trap.actions.len(), 1);
     }
 
     #[test]
