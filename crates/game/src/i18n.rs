@@ -451,6 +451,7 @@ texts! {
     DefeatAsk: "Вся партия повержена.", "The whole party is down.";
     DefeatCasual: "Вас одолели, но вы приходите в себя: у каждого один хит.", "You were beaten, but you come to: a hit point each.";
     MasterDecides: "Пусть решит мастер", "Let the master decide";
+    Exhaustion: "Истощение", "Exhaustion";
     HoursShort: "ч", "h";
     DefeatSaid: "Вся партия пала в бою. Что с нами стало?", "The whole party fell in the fight. What became of us?";
     OwnAction: "Своё действие", "Something else";
@@ -668,6 +669,15 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxStatusCondition: "Состояние по правилам", "Condition of the rules";
+    FxStatusCreature: "Существо здесь", "A creature here";
+    FxExhaustion: "Истощение", "Exhaustion";
+    FxExhaustionWho: "Кому (пусто — действующим)", "Who (empty: those acting)";
+    FxExhaustionChange: "На сколько уровней (минус — снять)", "Levels (minus eases it)";
+    FxDamageSave: "Спасбросок", "Saving throw";
+    FxDamageDc: "Сложность спасброска", "Save difficulty";
+    FxDamageHalf: "Успех — половина урона", "A success takes half";
+    FxFightSurprise: "Застигнуты врасплох", "Caught unawares";
     FxCheckSuccessEffects: "Что случится при успехе", "What happens on a success";
     FxCheckFailureEffects: "Что случится при провале", "What happens on a failure";
     FxCheckWho: "Кто бросает (пусто — действующий; несколько — групповая)", "Who rolls (empty: the one acting; several: a group check)";

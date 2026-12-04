@@ -339,6 +339,14 @@ pub enum Effect {
         id: String,
         #[serde(deserialize_with = "lenient_text")]
         amount: String,
+        /// The ability each hero hit saves with (a fall, a blast, a trap): a hero who makes
+        /// the save takes half, or none when "half" is false.
+        #[serde(default)]
+        save: String,
+        #[serde(default = "secret_dc", deserialize_with = "lenient_int")]
+        dc: i64,
+        #[serde(default = "yes")]
+        half: bool,
     },
     Heal {
         #[serde(deserialize_with = "lenient_text")]
@@ -357,6 +365,9 @@ pub enum Effect {
         /// Who the party fights: made hostile if they are not yet. Empty for whoever is.
         #[serde(default)]
         with: Vec<String>,
+        /// The side caught unawares, which loses its first turn: "party" or "enemies".
+        #[serde(default)]
+        surprise: String,
     },
     /// A hero did something out of the ordinary. The game keeps count and decides whether
     /// a secret skill comes of it.
@@ -386,6 +397,7 @@ pub enum Effect {
     Status {
         #[serde(default, deserialize_with = "names_or_one")]
         who: Vec<String>,
+        #[serde(default)]
         name: String,
         #[serde(default)]
         description: String,
@@ -398,6 +410,20 @@ pub enum Effect {
         /// Lifts it instead.
         #[serde(default)]
         remove: bool,
+        /// The condition of the rules it is (poisoned, prone, stunned…), when not plain from
+        /// its name.
+        #[serde(default)]
+        condition: String,
+        /// One creature here it comes over, besides those in "who".
+        #[serde(default)]
+        id: String,
+    },
+    /// Heroes grow wearier, or rest it off: levels of exhaustion up (or down, negative).
+    Exhaustion {
+        #[serde(default, deserialize_with = "names_or_one")]
+        who: Vec<String>,
+        #[serde(default = "one", deserialize_with = "lenient_int")]
+        change: i64,
     },
     /// The story brings a dead hero back.
     Revive {
@@ -574,6 +600,10 @@ pub enum Effect {
 
 fn every_default() -> i64 {
     20
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn one() -> i64 {
@@ -1251,7 +1281,7 @@ impl World {
                     }
                     continue;
                 }
-                Effect::Damage { id, amount } => {
+                Effect::Damage { id, amount, save, dc, half } => {
                     let who = resolve(id);
                     let heroes = matches!(who.as_str(), "" | "party" | "hero" | "heroes" | "player" | "players" | "everyone" | "all") || names.iter().any(|n| *n == who);
                     if heroes {
@@ -1262,8 +1292,27 @@ impl World {
                             "" | "party" | "hero" | "heroes" | "player" | "players" => doers.iter().copied().find(|h| *h == acting).or_else(|| doers.first().copied()).into_iter().collect(),
                             _ => heroes_named(&who),
                         };
-                        for hero in hit {
-                            self.hurt_hero(hero, amount, &mut Rng::from_clock());
+                        let save = Ability::from_index(save.trim().to_lowercase().get(..3).unwrap_or(""));
+                        match save {
+                            // One roll of the dice for all caught; each saves on its own.
+                            Some(ability) => {
+                                let mut rng = Rng::from_clock();
+                                let rolled = rules::Dice::parse(amount, 0).map_or(0, |d| d.roll(&mut rng)).clamp(0, self.story_cap());
+                                for hero in hit {
+                                    let saved = self.hero_saves(hero, ability, (*dc).clamp(1, 40) as i32, &mut rng);
+                                    let taken = match (saved, *half) {
+                                        (false, _) => rolled,
+                                        (true, true) => rolled / 2,
+                                        (true, false) => 0,
+                                    };
+                                    self.hurt_hero(hero, &taken.to_string(), &mut rng);
+                                }
+                            }
+                            None => {
+                                for hero in hit {
+                                    self.hurt_hero(hero, amount, &mut Rng::from_clock());
+                                }
+                            }
                         }
                     } else {
                         let dealt = rules::Dice::parse(amount, 0).map_or(0, |d| d.roll(&mut Rng::from_clock()));
@@ -1290,7 +1339,7 @@ impl World {
                     self.level_ups.extend(ups);
                     continue;
                 }
-                Effect::Fight { with } => {
+                Effect::Fight { with, surprise } => {
                     // Those named turn on the party; with nobody named and nobody hostile,
                     // whoever stands nearest does: a fight the story began must be fought.
                     let here_id = self.current.clone();
@@ -1308,6 +1357,15 @@ impl World {
                     }
                     if !self.start_fight(Rng::from_clock()) {
                         notes.push("fight: nothing hostile is here".to_string());
+                    } else {
+                        let side = match surprise.trim().to_lowercase().as_str() {
+                            "party" | "heroes" | "players" => Some(rules::Side::Party),
+                            "enemies" | "enemy" | "foes" | "monsters" => Some(rules::Side::Enemy),
+                            _ => None,
+                        };
+                        if let (Some(side), Some(fight)) = (side, self.fight.as_mut()) {
+                            fight.surprise(side);
+                        }
                     }
                     continue;
                 }
@@ -1366,14 +1424,59 @@ impl World {
                     }
                     continue;
                 }
-                Effect::Status { who, name, description, hold, hours, remove } => {
+                Effect::Status { who, name, description, hold, hours, remove, condition, id: one } => {
+                    let who: Vec<String> = who.iter().cloned().chain(Some(one.trim().to_string()).filter(|o| !o.is_empty())).collect();
+                    // A condition of the rules, named as such or plain from the name.
+                    let condition = rules::Condition::parse(condition).or_else(|| rules::Condition::parse(name));
+                    let name = match (name.trim(), condition) {
+                        ("", Some(c)) => {
+                            let word = c.index();
+                            word[..1].to_uppercase() + &word[1..]
+                        }
+                        (name, _) => name.to_string(),
+                    };
+                    // Heroes by name, and creatures here by id.
+                    let mut targets: Vec<(String, Option<usize>)> = Vec::new();
+                    if who.is_empty() {
+                        targets.extend(doers.iter().filter_map(|i| self.party.get(*i).map(|h| (h.name.clone(), Some(*i)))));
+                    }
+                    for w in &who {
+                        let heroes = heroes_named(&slug(w));
+                        let id = resolve(w);
+                        if !heroes.is_empty() {
+                            targets.extend(heroes.iter().filter_map(|i| self.party.get(*i).map(|h| (h.name.clone(), Some(*i)))));
+                        } else if self.here().creatures.iter().any(|c| c.id == id) {
+                            targets.push((id, None));
+                        } else {
+                            notes.push(format!("status: nobody called '{w}' is here"));
+                        }
+                    }
+                    for (target, hero) in targets {
+                        self.statuses.retain(|s| !(s.hero == target && (s.name.eq_ignore_ascii_case(&name) || (s.condition.is_some() && s.condition == condition))));
+                        if !*remove && !name.is_empty() {
+                            let until = (*hours > 0).then(|| self.clock + (*hours as u32).min(24 * 365) * 60);
+                            self.statuses.push(crate::model::Status { hero: target.clone(), name: name.clone(), description: description.trim().to_string(), hold: *hold, until, condition });
+                        }
+                        match hero {
+                            Some(i) => self.refit_hold(i),
+                            None => self.refit_creature(&target),
+                        }
+                    }
+                    continue;
+                }
+                Effect::Exhaustion { who, change } => {
                     let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
                     for i in heroes {
-                        let Some(hero) = self.party.get(i).map(|h| h.name.clone()) else { continue };
-                        self.statuses.retain(|s| !(s.hero == hero && s.name.eq_ignore_ascii_case(name.trim())));
-                        if !*remove && !name.trim().is_empty() {
-                            let until = (*hours > 0).then(|| self.clock + (*hours as u32).min(24 * 365) * 60);
-                            self.statuses.push(crate::model::Status { hero, name: name.trim().to_string(), description: description.trim().to_string(), hold: *hold, until });
+                        let Some(hero) = self.party.get_mut(i) else { continue };
+                        hero.exhaustion = (hero.exhaustion as i64 + change).clamp(0, 6) as u8;
+                        // The sixth level is death.
+                        if hero.exhaustion >= 6 {
+                            hero.dead = true;
+                            hero.hp = 0;
+                            if let Some(fighter) = self.fighter_mut(&format!("hero_{i}")) {
+                                fighter.hp = 0;
+                                fighter.dead = true;
+                            }
                         }
                         self.refit_hold(i);
                     }
@@ -1808,7 +1911,7 @@ impl World {
                         None => notes.push(format!("lines: no creature called '{id}' is here")),
                     }
                 }
-                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
+                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
                 Effect::Wait { .. } | Effect::Set { .. } | Effect::Add { .. } | Effect::If { .. } | Effect::Random { .. } | Effect::Repeat { .. } | Effect::Script { .. } | Effect::Define { .. } => {}
             }
         }

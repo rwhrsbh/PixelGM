@@ -66,6 +66,9 @@ const WEATHERS: &[&str] = &["clear", "sun", "rain", "storm", "snow", "fog"];
 const ABILITIES: &[&str] = &["str", "dex", "con", "int", "wis", "cha"];
 const EDGES: &[&str] = &["", "advantage", "disadvantage"];
 const RARITIES: &[&str] = &["", "uncommon", "rare", "legendary"];
+const CONDITIONS: &[&str] = &["", "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious"];
+const SAVES: &[&str] = &["", "str", "dex", "con", "int", "wis", "cha"];
+const SURPRISES: &[&str] = &["", "enemies", "party"];
 const DONE: &[&str] = &["", "won", "lost"];
 const ORDER: &[&str] = &["in_turn", "random"];
 const TRIGGERS: &[&str] = &["", "enter", "death", "hour", "var"];
@@ -74,7 +77,7 @@ const TRIGGERS: &[&str] = &["", "enter", "death", "hour", "var"];
 pub const GROUPS: [T; 7] = [T::FxGroupParty, T::FxGroupThings, T::FxGroupMap, T::FxGroupWorld, T::FxGroupStory, T::FxGroupSights, T::FxGroupScripts];
 
 pub const OPS: &[Op] = &[
-    Op { op: "damage", label: T::FxDamage, group: 0, fields: &[f("amount", T::FxDamageAmount, Kind::Dice), f("id", T::FxDamageId, Kind::Someone)] },
+    Op { op: "damage", label: T::FxDamage, group: 0, fields: &[f("amount", T::FxDamageAmount, Kind::Dice), f("id", T::FxDamageId, Kind::Someone), f("save", T::FxDamageSave, Kind::Pick(SAVES)), f("dc", T::FxDamageDc, Kind::Number), f("half", T::FxDamageHalf, Kind::Bool)] },
     Op { op: "heal", label: T::FxHeal, group: 0, fields: &[f("amount", T::FxHealAmount, Kind::Dice), f("id", T::FxHealId, Kind::Someone)] },
     Op { op: "give", label: T::FxGive, group: 0, fields: &[f("name", T::FxGiveName, Kind::Text), f("description", T::FxGiveDescription, Kind::Text), f("kind", T::FxGiveKind, Kind::Pick(KINDS)), f("heal", T::FxGiveHeal, Kind::Dice), f("damage", T::FxGiveDamage, Kind::Dice), f("gear", T::FxGiveGear, Kind::Text), f("bonus", T::FxGiveBonus, Kind::Number), f("rarity", T::FxGiveRarity, Kind::Pick(RARITIES)), f("price", T::FxGivePrice, Kind::Number), f("to", T::FxGiveTo, Kind::Hero)] },
     Op { op: "stash", label: T::FxStash, group: 1, fields: &[f("id", T::FxStashId, Kind::Thing), f("name", T::FxStashName, Kind::Text), f("description", T::FxStashDescription, Kind::Text), f("kind", T::FxStashKind, Kind::Pick(KINDS)), f("heal", T::FxStashHeal, Kind::Dice), f("damage", T::FxStashDamage, Kind::Dice), f("price", T::FxStashPrice, Kind::Number)] },
@@ -85,7 +88,8 @@ pub const OPS: &[Op] = &[
     Op { op: "hand", label: T::FxHand, group: 0, fields: &[f("name", T::FxHandName, Kind::Text), f("to", T::FxHandTo, Kind::Hero)] },
     Op { op: "take", label: T::FxTake, group: 0, fields: &[f("name", T::FxTakeName, Kind::Text)] },
     Op { op: "seize", label: T::FxSeize, group: 0, fields: &[f("who", T::FxSeizeWho, Kind::Heroes), f("what", T::FxSeizeWhat, Kind::Pick(&["all", "gear", ""])), f("names", T::FxSeizeNames, Kind::Lines), f("into", T::FxSeizeInto, Kind::Text), f("place", T::FxSeizePlace, Kind::Place)] },
-    Op { op: "status", label: T::FxStatus, group: 0, fields: &[f("who", T::FxStatusWho, Kind::Heroes), f("name", T::FxStatusName, Kind::Text), f("description", T::FxStatusDescription, Kind::Long), f("hold", T::FxStatusHold, Kind::Bool), f("hours", T::FxStatusHours, Kind::Number), f("remove", T::FxStatusRemove, Kind::Bool)] },
+    Op { op: "status", label: T::FxStatus, group: 0, fields: &[f("who", T::FxStatusWho, Kind::Heroes), f("id", T::FxStatusCreature, Kind::Thing), f("name", T::FxStatusName, Kind::Text), f("description", T::FxStatusDescription, Kind::Long), f("hold", T::FxStatusHold, Kind::Bool), f("hours", T::FxStatusHours, Kind::Number), f("remove", T::FxStatusRemove, Kind::Bool), f("condition", T::FxStatusCondition, Kind::Pick(CONDITIONS))] },
+    Op { op: "exhaustion", label: T::FxExhaustion, group: 0, fields: &[f("who", T::FxExhaustionWho, Kind::Heroes), f("change", T::FxExhaustionChange, Kind::Number)] },
     Op { op: "gold", label: T::FxGold, group: 0, fields: &[f("amount", T::FxGoldAmount, Kind::Number), f("to", T::FxGoldTo, Kind::Hero)] },
     Op { op: "xp", label: T::FxXp, group: 0, fields: &[f("amount", T::FxXpAmount, Kind::Number)] },
     Op { op: "check", label: T::FxCheck, group: 0, fields: &[f("ability", T::FxCheckAbility, Kind::Pick(ABILITIES)), f("skill", T::FxCheckSkill, Kind::Text), f("dc", T::FxCheckDc, Kind::Number), f("success.narration", T::FxCheckSuccessNarration, Kind::Long), f("success.effects", T::FxCheckSuccessEffects, Kind::Steps), f("failure.narration", T::FxCheckFailureNarration, Kind::Long), f("failure.effects", T::FxCheckFailureEffects, Kind::Steps), f("who", T::FxCheckWho, Kind::Heroes), f("save", T::FxCheckSave, Kind::Bool), f("edge", T::FxCheckEdge, Kind::Pick(EDGES)), f("vs", T::FxCheckVs, Kind::Thing)] },
@@ -96,7 +100,7 @@ pub const OPS: &[Op] = &[
     Op { op: "remove", label: T::FxRemove, group: 1, fields: &[f("id", T::FxRemoveId, Kind::Thing)] },
     Op { op: "kill", label: T::FxKill, group: 1, fields: &[f("id", T::FxKillId, Kind::Thing)] },
     Op { op: "attitude", label: T::FxAttitude, group: 1, fields: &[f("id", T::FxAttitudeId, Kind::Thing), f("attitude", T::FxAttitudeAttitude, Kind::Pick(ATTITUDES))] },
-    Op { op: "fight", label: T::FxFight, group: 1, fields: &[f("with", T::FxFightWith, Kind::Thing)] },
+    Op { op: "fight", label: T::FxFight, group: 1, fields: &[f("with", T::FxFightWith, Kind::Thing), f("surprise", T::FxFightSurprise, Kind::Pick(SURPRISES))] },
     Op { op: "describe", label: T::FxDescribe, group: 1, fields: &[f("id", T::FxDescribeId, Kind::Thing), f("description", T::FxDescribeDescription, Kind::Long), f("name", T::FxDescribeName, Kind::Text)] },
     Op { op: "join", label: T::FxJoin, group: 1, fields: &[f("id", T::FxJoinId, Kind::Thing)] },
     Op { op: "dismiss", label: T::FxDismiss, group: 1, fields: &[f("id", T::FxDismissId, Kind::Thing)] },

@@ -351,6 +351,12 @@ impl World {
     /// Fighting numbers for a creature: its SRD monster, the numbers the master gave it, or
     /// a plain opponent sized to the party when it has neither.
     pub fn combatant_for(&self, creature: &Creature) -> Combatant {
+        let mut fighter = self.combatant_bare(creature);
+        fighter.conditions = self.conditions_of(&creature.id);
+        fighter
+    }
+
+    fn combatant_bare(&self, creature: &Creature) -> Combatant {
         let at = (creature.x as i32, creature.y as i32);
         if let Some(monster) = creature.monster.as_deref().and_then(|m| srd().monsters.get(m)) {
             let mut fighter = Combatant::monster(monster, &creature.id, &creature.name, at);
@@ -425,7 +431,13 @@ impl World {
             .iter()
             .map(|i| {
                 let hero = &self.party[*i];
-                let mut roll = Roll::d20(rng, bonus(hero), check.edge);
+                // What has come over the hero makes it harder, or fails it outright.
+                let b = rules::condition::bearing(&self.conditions_of(&hero.name), hero.exhaustion, check.ability as usize, check.save);
+                let edge = Edge::of(check.edge == Edge::Advantage || b.advantage, check.edge == Edge::Disadvantage || b.disadvantage);
+                let mut roll = Roll::d20(rng, bonus(hero), edge);
+                if b.fails {
+                    roll.bonus = -100;
+                }
                 // Worn out, everything is two harder.
                 if tired {
                     roll.bonus -= 2;
@@ -453,6 +465,13 @@ impl World {
         effects.extend(check.rest);
         self.apply(&effects, check.me.as_deref());
         Some(Checked { hero, roll, difficulty, success, narration: branch.narration })
+    }
+
+    /// A hero's saving throw against a difficulty, with what has come over it.
+    pub(crate) fn hero_saves(&self, hero: usize, ability: Ability, dc: i32, rng: &mut Rng) -> bool {
+        let Some(h) = self.party.get(hero) else { return false };
+        let b = rules::condition::bearing(&self.conditions_of(&h.name), h.exhaustion, ability as usize, true);
+        !b.fails && Roll::d20(rng, h.save_bonus(ability), Edge::of(b.advantage, b.disadvantage)).total() >= dc
     }
 
     /// One who fights, to be changed: the story's wounds and mending go to the fight while
@@ -497,13 +516,27 @@ impl World {
         }
     }
 
-    /// Whether a hold that has come over a hero, or been lifted, is felt in the fight.
+    /// Whether what has come over a hero, or been lifted, is felt in the fight.
     pub(crate) fn refit_hold(&mut self, hero: usize) {
         let Some(character) = self.party.get(hero) else { return };
         let speed = if self.held_still(hero) { 0 } else { Combatant::hero(character, "", (0, 0)).speed };
+        let (conditions, exhaustion) = (self.conditions_of(&character.name), character.exhaustion);
         if let Some(fighter) = self.fighter_mut(&hero_id(hero)) {
             fighter.speed = speed;
             fighter.movement_left = fighter.movement_left.min(speed);
+            fighter.conditions = conditions;
+            fighter.exhaustion = exhaustion;
+        }
+    }
+
+    /// Whether what has come over a creature, or been lifted, is felt in the fight.
+    pub(crate) fn refit_creature(&mut self, id: &str) {
+        let conditions = self.conditions_of(id);
+        if let Some(fighter) = self.fighter_mut(id) {
+            if conditions.iter().any(|c| c.holds()) {
+                fighter.movement_left = 0;
+            }
+            fighter.conditions = conditions;
         }
     }
 
@@ -791,8 +824,9 @@ impl World {
             let cell = nearest(start, free).unwrap_or(start);
             taken.push(cell);
             let mut fighter = Combatant::hero(hero, &hero_id(i), (cell.0 as i32, cell.1 as i32));
+            fighter.conditions = self.conditions_of(&hero.name);
             // Bound or asleep, a hero fights where it lies.
-            if self.statuses_of(&hero.name).any(|s| s.hold) {
+            if self.statuses_of(&hero.name).any(|s| s.hold || s.condition.is_some_and(|c| c.holds())) {
                 fighter.speed = 0;
             }
             // Worn out, a hero strikes two worse.
@@ -1706,6 +1740,54 @@ mod tests {
         apply(&mut w, json!([{ "op": "check", "ability": "str", "skill": "athletics", "dc": 40, "vs": "cat" }]));
         let done = w.roll_check(&mut Rng::seeded(5)).unwrap();
         assert!(done.difficulty < 40 && done.difficulty >= 1);
+    }
+
+    #[test]
+    fn a_condition_works_by_the_rules_on_heroes_and_creatures() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "status", "who": "Brak", "name": "Poisoned" }, { "op": "status", "id": "cat", "condition": "stunned" }]));
+        assert_eq!(w.conditions_of("Brak"), [rules::Condition::Poisoned]);
+        assert_eq!(w.statuses_of("cat").next().unwrap().name, "Stunned");
+        // Poisoned: two dice, the worse one counts.
+        apply(&mut w, json!([{ "op": "check", "ability": "str", "dc": 10 }]));
+        assert!(w.roll_check(&mut Rng::seeded(4)).unwrap().roll.other.is_some());
+        // A stunned creature fights with no turns of its own; restrained, a hero cannot walk.
+        apply(&mut w, json!([{ "op": "status", "who": "Brak", "condition": "restrained" }, { "op": "attitude", "id": "cat", "attitude": "hostile" }]));
+        assert!(w.held_still(0));
+        w.start_fight(Rng::seeded(2));
+        assert_eq!(w.fighter("cat").unwrap().conditions, [rules::Condition::Stunned]);
+        assert!(w.fighter("hero_0").unwrap().conditions.contains(&rules::Condition::Restrained));
+    }
+
+    #[test]
+    fn exhaustion_slows_and_the_sixth_level_kills() {
+        let mut w = world();
+        let speed = w.party[0].speed();
+        apply(&mut w, json!([{ "op": "exhaustion", "who": "Brak", "change": 2 }]));
+        assert_eq!(w.party[0].speed(), speed / 2);
+        w.party[0].long_rest();
+        assert_eq!(w.party[0].exhaustion, 1);
+        apply(&mut w, json!([{ "op": "exhaustion", "who": "Brak", "change": 9 }]));
+        assert!(w.party[0].dead);
+    }
+
+    #[test]
+    fn a_hazard_is_halved_for_those_who_make_the_save() {
+        let mut w = world();
+        let full = w.party[0].hp;
+        apply(&mut w, json!([{ "op": "damage", "id": "Brak", "amount": "8", "save": "con", "dc": 1 }]));
+        assert_eq!(w.party[0].hp, full - 4);
+        apply(&mut w, json!([{ "op": "damage", "id": "Brak", "amount": "2", "save": "con", "dc": 40, "half": false }]));
+        assert_eq!(w.party[0].hp, full - 6);
+    }
+
+    #[test]
+    fn those_caught_unawares_lose_their_first_turn() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "fight", "with": ["cat"], "surprise": "enemies" }]));
+        let fight = w.fight.as_ref().unwrap();
+        let cat = &fight.combatants[fight.index_of("cat").unwrap()];
+        assert!(cat.surprised || (fight.actor().id == "cat" && !cat.action_left));
     }
 
     #[test]

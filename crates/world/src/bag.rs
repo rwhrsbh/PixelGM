@@ -655,7 +655,14 @@ impl World {
 
     /// Whether something keeps the hero from walking: bound, asleep, paralysed.
     pub fn held_still(&self, hero: usize) -> bool {
-        self.party.get(hero).is_some_and(|h| self.statuses_of(&h.name).any(|s| s.hold))
+        self.party.get(hero).is_some_and(|h| self.statuses_of(&h.name).any(|s| s.hold || s.condition.is_some_and(|c| c.holds())))
+    }
+
+    /// The conditions of the rules on a hero (by name) or a creature (by id).
+    pub fn conditions_of(&self, who: &str) -> Vec<rules::Condition> {
+        let mut found: Vec<rules::Condition> = self.statuses_of(who).filter_map(|s| s.condition).collect();
+        found.dedup();
+        found
     }
 }
 

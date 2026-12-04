@@ -292,6 +292,9 @@ pub struct Character {
     pub advancing: Option<String>,
     #[serde(default)]
     pub look: Look,
+    /// Levels of exhaustion, 0 to 6: each makes things worse, and the sixth kills.
+    #[serde(default)]
+    pub exhaustion: u8,
 }
 
 impl Character {
@@ -339,6 +342,7 @@ impl Character {
             extra: Vec::new(),
             advancing: None,
             look: Look::default(),
+            exhaustion: 0,
         };
         character.max_hp = (class_data.hit_die as i32 + character.modifier(Ability::Con)).max(1);
         character.hp = character.max_hp;
@@ -433,7 +437,8 @@ impl Character {
 
     /// Feet per turn.
     pub fn speed(&self) -> u32 {
-        srd().race(&self.race).map_or(30, |r| r.speed) + self.feats.iter().map(|f| f.speed.max(0) as u32).sum::<u32>()
+        let speed = srd().race(&self.race).map_or(30, |r| r.speed) + self.feats.iter().map(|f| f.speed.max(0) as u32).sum::<u32>();
+        crate::condition::wearied_speed(speed, self.exhaustion)
     }
 
     /// Takes an ability from outside the book, cut to the character's level.
@@ -719,6 +724,7 @@ impl Character {
             self.slots_used = [0; 9];
             self.death = DeathSaves::default();
             self.hit_dice_used = self.hit_dice_used.saturating_sub((self.level / 2).max(1));
+            self.exhaustion = self.exhaustion.saturating_sub(1);
             for feat in &mut self.feats {
                 feat.used = 0;
             }

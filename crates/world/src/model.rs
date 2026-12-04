@@ -393,6 +393,9 @@ pub struct Status {
     /// The minute of the world's clock it ends; none while nobody lifts it.
     #[serde(default)]
     pub until: Option<u32>,
+    /// The condition of the rules it is, when it is one: what it does to rolls and turns.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<rules::Condition>,
 }
 
 /// Another player's token: a name and a place.

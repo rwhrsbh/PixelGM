@@ -2,6 +2,7 @@
 //! and numbers; the interface plays back the events, and the game master is not asked.
 
 use crate::character::{Ability, Character, DeathSaves, modifier};
+use crate::condition::{Condition, bearing};
 use crate::data::{Monster, Spell, srd};
 use crate::dice::{Dice, Edge, Rng, Roll};
 use serde::{Deserialize, Serialize};
@@ -125,6 +126,15 @@ pub struct Combatant {
     /// Cells across and down it takes, from its own cell to the right and down.
     #[serde(default = "one_cell")]
     pub size: u8,
+    /// What has come over it: prone, poisoned, stunned and the rest.
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    /// Levels of exhaustion.
+    #[serde(default)]
+    pub exhaustion: u8,
+    /// Caught unawares: its first turn is lost.
+    #[serde(default)]
+    pub surprised: bool,
 }
 
 fn one_cell() -> u8 {
@@ -159,6 +169,9 @@ impl Combatant {
             dead: false,
             stable: false,
             size: 1,
+            conditions: Vec::new(),
+            exhaustion: 0,
+            surprised: false,
         }
     }
 
@@ -176,6 +189,7 @@ impl Combatant {
             strikes,
             death: character.death,
             dead: character.dead,
+            exhaustion: character.exhaustion,
             ..Self::blank(id, &character.name, Side::Party, at)
         }
     }
@@ -324,6 +338,20 @@ impl Encounter {
         (encounter, events)
     }
 
+    /// One side was caught unawares: each of it loses its first turn. One whose turn has
+    /// already begun loses this one.
+    pub fn surprise(&mut self, side: Side) {
+        let acting = self.actor_index();
+        for (i, c) in self.combatants.iter_mut().enumerate().filter(|(_, c)| c.side == side) {
+            if i == acting {
+                c.movement_left = 0;
+                c.action_left = false;
+            } else {
+                c.surprised = true;
+            }
+        }
+    }
+
     pub fn actor_index(&self) -> usize {
         self.order[self.turn]
     }
@@ -347,6 +375,21 @@ impl Encounter {
         c.reaction_left = true;
         c.dodging = false;
         c.disengaged = false;
+        // Caught unawares, it does nothing on its first turn.
+        if c.surprised {
+            c.surprised = false;
+            c.movement_left = 0;
+            c.action_left = false;
+            c.reaction_left = false;
+        }
+        // Held where it is, or with no actions at all, by what has come over it.
+        if c.conditions.iter().any(|k| k.holds()) {
+            c.movement_left = 0;
+        }
+        if c.conditions.iter().any(|k| k.incapacitates()) {
+            c.movement_left = 0;
+            c.action_left = false;
+        }
         events.push(Event::TurnBegan { who: c.id.clone(), round });
         if c.side == Side::Party && c.hp <= 0 && !c.dead && !c.stable {
             // A dying hero's whole turn is the roll.
@@ -510,8 +553,9 @@ impl Encounter {
             let caught: Vec<usize> = (0..self.combatants.len()).filter(|i| *i != attacker && !self.combatants[*i].dead && distance(self.combatants[*i].at(), centre) <= strike.area).collect();
             let rolled: i32 = strike.damage.iter().map(|d| d.roll(&mut self.rng)).sum();
             for i in caught {
-                let roll = Roll::d20(&mut self.rng, self.combatants[i].saves[ability as usize], Edge::Plain);
-                let success = roll.total() >= difficulty;
+                let b = bearing(&self.combatants[i].conditions, self.combatants[i].exhaustion, ability as usize, true);
+                let roll = Roll::d20(&mut self.rng, self.combatants[i].saves[ability as usize], Edge::of(b.advantage, b.disadvantage));
+                let success = !b.fails && roll.total() >= difficulty;
                 let damage = match (success, half) {
                     (false, _) => rolled,
                     (true, true) => rolled / 2,
@@ -531,9 +575,15 @@ impl Encounter {
         let far = gap(&self.combatants[attacker], &self.combatants[target]);
         let ranged = strike.range > 1;
         let crowded = ranged && self.combatants.iter().any(|c| c.side != self.combatants[attacker].side && c.standing() && gap(c, &self.combatants[attacker]) <= 1);
-        let helpless = self.combatants[target].hp <= 0;
-        let disadvantage = far > strike.range || crowded || self.combatants[target].dodging || (helpless && far > 1);
-        let advantage = helpless && far <= 1;
+        let (me, them) = (&self.combatants[attacker], &self.combatants[target]);
+        let near = far <= 1;
+        // Down, paralysed or asleep: struck from beside it, every hit is a critical one.
+        let helpless = them.hp <= 0 || them.conditions.iter().any(|c| c.helpless());
+        let prone = them.conditions.contains(&Condition::Prone);
+        let hindered = me.conditions.iter().any(|c| c.hinders_attacks()) || me.exhaustion >= 3 || them.conditions.contains(&Condition::Invisible) || (prone && !near);
+        let favoured = me.conditions.contains(&Condition::Invisible) || them.conditions.iter().any(|c| c.exposes()) || (prone && near);
+        let disadvantage = far > strike.range || crowded || them.dodging || (helpless && far > 1) || hindered;
+        let advantage = (helpless && near) || favoured;
         let roll = Roll::d20(&mut self.rng, strike.bonus, Edge::of(advantage, disadvantage));
         let critical = roll.natural_20() || (helpless && far <= 1 && !roll.natural_1() && roll.total() >= self.combatants[target].ac);
         let hit = !roll.natural_1() && (roll.natural_20() || roll.total() >= self.combatants[target].ac);
