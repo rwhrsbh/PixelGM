@@ -670,6 +670,18 @@ texts! {
     FxHandName: "Вещь", "Thing";
     FxHandTo: "Кому", "To whom";
     FxTakeName: "Название", "Name";
+    FxGiveAttune: "Требует настройки", "Needs attuning";
+    FxGivePowerName: "Сила вещи: название", "The thing's power: name";
+    FxGivePowerDescription: "Сила: описание", "Power: description";
+    FxGivePowerDice: "Сила: кости урона или лечения", "Power: dice of harm or healing";
+    FxGivePowerHeals: "Сила лечит", "The power heals";
+    FxGivePowerUses: "Сила: раз за отдых (0 — всегда)", "Power: uses per rest (0: at will)";
+    FxGivePowerAc: "Сила: + к КД", "Power: + to armour class";
+    FxItemAttune: "Настройка (true — настроиться, false — отказаться)", "Attunement (true attunes, false gives it up)";
+    FxTravelHours: "Часов пути пешком", "Hours on the road on foot";
+    FxJoinMount: "Ездовое животное или повозка", "A mount or a cart";
+    FxJoinWage: "Жалованье в день", "Wage a day";
+    FxEditPrices: "Цены торговца, % (−20 дешевле)", "A keeper's prices, % (−20 cheaper)";
     FxGiveCursed: "Проклята (не снять)", "Cursed (will not come off)";
     FxGiveTrueName: "Истинное название (пока не опознана)", "True name (until identified)";
     FxGiveTrueDescription: "Что она на самом деле", "What it truly is";

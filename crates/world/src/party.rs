@@ -421,7 +421,14 @@ impl World {
             named
         };
         // Against a creature, its own roll is the mark; otherwise the difficulty set.
-        let rival = check.vs.as_deref().and_then(|id| self.here().creatures.iter().find(|c| c.id == id)).map(|c| self.combatant_for(c));
+        let rival_creature = check.vs.as_deref().and_then(|id| self.here().creatures.iter().find(|c| c.id == id));
+        // Talking a creature round goes easier with a friend, harder with a foe.
+        let regard = match rival_creature.map(|c| c.attitude) {
+            Some(Attitude::Friendly) if check.ability == Ability::Cha => Edge::Advantage,
+            Some(Attitude::Hostile) if check.ability == Ability::Cha => Edge::Disadvantage,
+            _ => Edge::Plain,
+        };
+        let rival = rival_creature.map(|c| self.combatant_for(c));
         let difficulty = match &rival {
             Some(rival) => Roll::d20(rng, rival.saves[check.ability as usize], Edge::Plain).total() + 1,
             None => check.difficulty,
@@ -436,7 +443,7 @@ impl World {
                 let b = rules::condition::bearing(&self.conditions_of(&hero.name), hero.exhaustion, check.ability as usize, check.save);
                 // Looking for something in the dark without the eyes for it.
                 let blind = !check.save && matches!(skill, Some("perception" | "investigation")) && !self.sees(*i);
-                let edge = Edge::of(check.edge == Edge::Advantage || b.advantage, check.edge == Edge::Disadvantage || b.disadvantage || blind);
+                let edge = Edge::of(check.edge == Edge::Advantage || b.advantage || regard == Edge::Advantage, check.edge == Edge::Disadvantage || b.disadvantage || blind || regard == Edge::Disadvantage);
                 let mut roll = Roll::d20(rng, bonus(hero), edge);
                 if b.fails {
                     roll.bonus = -100;
@@ -644,7 +651,7 @@ impl World {
         if self.companions.iter().any(|c| c.creature.id == creature.id) {
             creature.id = format!("{}_{}", creature.id, self.companions.len() + 1);
         }
-        self.companions.push(crate::model::Companion { creature, hp: max_hp, max_hp, owner: owner.to_string(), weapon: None, armor: None, pack: Vec::new() });
+        self.companions.push(crate::model::Companion { creature, hp: max_hp, max_hp, owner: owner.to_string(), weapon: None, armor: None, pack: Vec::new(), mount: false, wage: 0 });
         Ok(())
     }
 
@@ -678,7 +685,7 @@ impl World {
         let Some(companion) = self.companions.get(n) else { return false };
         let size = item.size().0 as u32 * item.size().1 as u32;
         let stacks = item.gear.is_none() && companion.pack.iter().any(|p| p.gear.is_none() && p.name == item.name);
-        if !stacks && companion.pack_used() + size > crate::model::PACK_CELLS {
+        if !stacks && companion.pack_used() + size > companion.pack_cells() {
             return false;
         }
         let bag = &mut self.story.bags[hero];
@@ -1894,6 +1901,55 @@ mod tests {
         assert!(!w.sees(0));
         apply(&mut w, json!([{ "op": "check", "ability": "wis", "skill": "perception", "dc": 10 }]));
         assert!(w.roll_check(&mut Rng::seeded(2)).unwrap().roll.other.is_some(), "two dice, the worse one counts");
+    }
+
+    #[test]
+    fn a_hireling_is_paid_each_dawn_and_leaves_unpaid() {
+        let mut w = world();
+        w.ensure_bags();
+        w.story.bags[0].gold = 3;
+        apply(&mut w, json!([{ "op": "join", "id": "cat", "wage": 2 }]));
+        assert_eq!(w.companions[0].wage, 2);
+        w.pass(24 * 60);
+        assert_eq!(w.story.bags[0].gold, 1);
+        w.pass(24 * 60);
+        assert!(w.companions.is_empty(), "unpaid, it left");
+    }
+
+    #[test]
+    fn a_mount_carries_more_and_halves_the_road() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "join", "id": "cat", "mount": true }]));
+        assert_eq!(w.companions[0].pack_cells(), 48);
+        let before = w.clock;
+        apply(&mut w, json!([{ "op": "travel", "to": "far_town", "name": "Far Town", "hours": 8 }]));
+        assert_eq!(w.clock - before, 4 * 60);
+    }
+
+    #[test]
+    fn a_thing_of_power_gives_its_ability_while_attuned_and_three_at_most() {
+        let mut w = world();
+        for n in 1..=4 {
+            apply(&mut w, json!([{ "op": "give", "name": format!("Charm {n}"), "attune": true, "power": { "name": format!("Ward {n}"), "ac": 1 } }]));
+            apply(&mut w, json!([{ "op": "item", "name": format!("Charm {n}"), "attune": true }]));
+        }
+        assert_eq!(w.party[0].feats.len(), 3, "three at most");
+        apply(&mut w, json!([{ "op": "item", "name": "Charm 1", "attune": false }]));
+        assert!(w.party[0].feats.iter().all(|f| f.name != "Ward 1"));
+    }
+
+    #[test]
+    fn a_keeper_can_be_made_cheaper_for_good() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "edit", "id": "cat", "prices": -20 }]));
+        assert_eq!(w.here().creatures.iter().find(|c| c.id == "cat").unwrap().markup, -20);
+    }
+
+    #[test]
+    fn talking_round_a_friend_is_easier() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "attitude", "id": "cat", "attitude": "friendly" }, { "op": "check", "ability": "cha", "skill": "persuasion", "dc": 10, "vs": "cat" }]));
+        assert!(w.roll_check(&mut Rng::seeded(2)).unwrap().roll.other.is_some());
     }
 
     #[test]
