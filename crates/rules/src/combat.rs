@@ -213,7 +213,7 @@ impl Combatant {
         !self.dead && self.hp > 0
     }
 
-    fn hurt(&mut self, amount: i32) -> Option<Event> {
+    pub fn hurt(&mut self, amount: i32) -> Option<Event> {
         let amount = amount.max(0);
         if self.dead || amount == 0 {
             return None;
@@ -239,7 +239,7 @@ impl Combatant {
         (self.hp == 0).then(|| Event::Fell { who: self.id.clone() })
     }
 
-    fn mend(&mut self, amount: i32) {
+    pub fn mend(&mut self, amount: i32) {
         if !self.dead && amount > 0 {
             self.hp = (self.hp.max(0) + amount).min(self.max_hp);
             self.death = DeathSaves::default();

@@ -64,6 +64,8 @@ const SECRETS: &[&str] = &["hidden", "trap", "plate"];
 const LIGHTS: &[&str] = &["day", "dusk", "night", "dark"];
 const WEATHERS: &[&str] = &["clear", "sun", "rain", "storm", "snow", "fog"];
 const ABILITIES: &[&str] = &["str", "dex", "con", "int", "wis", "cha"];
+const EDGES: &[&str] = &["", "advantage", "disadvantage"];
+const RARITIES: &[&str] = &["", "uncommon", "rare", "legendary"];
 const DONE: &[&str] = &["", "won", "lost"];
 const ORDER: &[&str] = &["in_turn", "random"];
 const TRIGGERS: &[&str] = &["", "enter", "death", "hour", "var"];
@@ -74,11 +76,11 @@ pub const GROUPS: [T; 7] = [T::FxGroupParty, T::FxGroupThings, T::FxGroupMap, T:
 pub const OPS: &[Op] = &[
     Op { op: "damage", label: T::FxDamage, group: 0, fields: &[f("amount", T::FxDamageAmount, Kind::Dice), f("id", T::FxDamageId, Kind::Someone)] },
     Op { op: "heal", label: T::FxHeal, group: 0, fields: &[f("amount", T::FxHealAmount, Kind::Dice), f("id", T::FxHealId, Kind::Someone)] },
-    Op { op: "give", label: T::FxGive, group: 0, fields: &[f("name", T::FxGiveName, Kind::Text), f("description", T::FxGiveDescription, Kind::Text), f("kind", T::FxGiveKind, Kind::Pick(KINDS)), f("heal", T::FxGiveHeal, Kind::Dice), f("damage", T::FxGiveDamage, Kind::Dice), f("to", T::FxGiveTo, Kind::Hero)] },
+    Op { op: "give", label: T::FxGive, group: 0, fields: &[f("name", T::FxGiveName, Kind::Text), f("description", T::FxGiveDescription, Kind::Text), f("kind", T::FxGiveKind, Kind::Pick(KINDS)), f("heal", T::FxGiveHeal, Kind::Dice), f("damage", T::FxGiveDamage, Kind::Dice), f("gear", T::FxGiveGear, Kind::Text), f("bonus", T::FxGiveBonus, Kind::Number), f("rarity", T::FxGiveRarity, Kind::Pick(RARITIES)), f("price", T::FxGivePrice, Kind::Number), f("to", T::FxGiveTo, Kind::Hero)] },
     Op { op: "stash", label: T::FxStash, group: 1, fields: &[f("id", T::FxStashId, Kind::Thing), f("name", T::FxStashName, Kind::Text), f("description", T::FxStashDescription, Kind::Text), f("kind", T::FxStashKind, Kind::Pick(KINDS)), f("heal", T::FxStashHeal, Kind::Dice), f("damage", T::FxStashDamage, Kind::Dice), f("price", T::FxStashPrice, Kind::Number)] },
     Op { op: "rest", label: T::FxRest, group: 0, fields: &[f("kind", T::FxRestKind, Kind::Pick(&["long", "short"]))] },
     Op { op: "peace", label: T::FxPeace, group: 1, fields: &[] },
-    Op { op: "tile_action", label: T::FxTileAction, group: 2, fields: &[f("tile", T::FxTileActionTile, Kind::Tile), f("label", T::FxTileActionLabel, Kind::Text), f("outcome", T::FxTileActionOutcome, Kind::Long), f("needs", T::FxTileActionNeeds, Kind::Text)] },
+    Op { op: "tile_action", label: T::FxTileAction, group: 2, fields: &[f("tile", T::FxTileActionTile, Kind::Tile), f("label", T::FxTileActionLabel, Kind::Text), f("outcome", T::FxTileActionOutcome, Kind::Long), f("needs", T::FxTileActionNeeds, Kind::Text), f("effects", T::FxTileActionEffects, Kind::Steps), f("remove", T::FxTileActionRemove, Kind::Bool)] },
     Op { op: "drop", label: T::FxDrop, group: 2, fields: &[f("cell", T::FxDropCell, Kind::Cell), f("name", T::FxDropName, Kind::Text), f("description", T::FxDropDescription, Kind::Text), f("kind", T::FxDropKind, Kind::Pick(KINDS)), f("heal", T::FxDropHeal, Kind::Dice), f("damage", T::FxDropDamage, Kind::Dice), f("price", T::FxDropPrice, Kind::Number)] },
     Op { op: "hand", label: T::FxHand, group: 0, fields: &[f("name", T::FxHandName, Kind::Text), f("to", T::FxHandTo, Kind::Hero)] },
     Op { op: "take", label: T::FxTake, group: 0, fields: &[f("name", T::FxTakeName, Kind::Text)] },
@@ -86,7 +88,7 @@ pub const OPS: &[Op] = &[
     Op { op: "status", label: T::FxStatus, group: 0, fields: &[f("who", T::FxStatusWho, Kind::Heroes), f("name", T::FxStatusName, Kind::Text), f("description", T::FxStatusDescription, Kind::Long), f("hold", T::FxStatusHold, Kind::Bool), f("hours", T::FxStatusHours, Kind::Number), f("remove", T::FxStatusRemove, Kind::Bool)] },
     Op { op: "gold", label: T::FxGold, group: 0, fields: &[f("amount", T::FxGoldAmount, Kind::Number), f("to", T::FxGoldTo, Kind::Hero)] },
     Op { op: "xp", label: T::FxXp, group: 0, fields: &[f("amount", T::FxXpAmount, Kind::Number)] },
-    Op { op: "check", label: T::FxCheck, group: 0, fields: &[f("ability", T::FxCheckAbility, Kind::Pick(ABILITIES)), f("skill", T::FxCheckSkill, Kind::Text), f("dc", T::FxCheckDc, Kind::Number), f("success.narration", T::FxCheckSuccessNarration, Kind::Long), f("failure.narration", T::FxCheckFailureNarration, Kind::Long)] },
+    Op { op: "check", label: T::FxCheck, group: 0, fields: &[f("ability", T::FxCheckAbility, Kind::Pick(ABILITIES)), f("skill", T::FxCheckSkill, Kind::Text), f("dc", T::FxCheckDc, Kind::Number), f("success.narration", T::FxCheckSuccessNarration, Kind::Long), f("success.effects", T::FxCheckSuccessEffects, Kind::Steps), f("failure.narration", T::FxCheckFailureNarration, Kind::Long), f("failure.effects", T::FxCheckFailureEffects, Kind::Steps), f("who", T::FxCheckWho, Kind::Heroes), f("save", T::FxCheckSave, Kind::Bool), f("edge", T::FxCheckEdge, Kind::Pick(EDGES)), f("vs", T::FxCheckVs, Kind::Thing)] },
     Op { op: "deed", label: T::FxDeed, group: 0, fields: &[f("hero", T::FxDeedHero, Kind::Hero)] },
     Op { op: "revive", label: T::FxRevive, group: 0, fields: &[f("hero", T::FxReviveHero, Kind::Hero)] },
     Op { op: "move", label: T::FxMove, group: 1, fields: &[f("id", T::FxMoveId, Kind::Someone), f("cell", T::FxMoveCell, Kind::Cell)] },
@@ -99,14 +101,14 @@ pub const OPS: &[Op] = &[
     Op { op: "join", label: T::FxJoin, group: 1, fields: &[f("id", T::FxJoinId, Kind::Thing)] },
     Op { op: "dismiss", label: T::FxDismiss, group: 1, fields: &[f("id", T::FxDismissId, Kind::Thing)] },
     Op { op: "edit", label: T::FxEdit, group: 1, fields: &[f("id", T::FxEditId, Kind::Thing), f("name", T::FxEditName, Kind::Text), f("size", T::FxEditSize, Kind::Number), f("ac", T::FxEditAc, Kind::Number), f("hp", T::FxEditHp, Kind::Number), f("speed", T::FxEditSpeed, Kind::Number), f("xp", T::FxEditXp, Kind::Number), f("monster", T::FxEditMonster, Kind::Text), f("blocking", T::FxEditBlocking, Kind::Bool), f("sprite", T::FxEditSprite, Kind::Text)] },
-    Op { op: "action", label: T::FxAction, group: 6, fields: &[f("id", T::FxActionId, Kind::Thing), f("label", T::FxActionLabel, Kind::Text), f("outcome", T::FxActionOutcome, Kind::Long), f("needs", T::FxActionNeeds, Kind::Text)] },
+    Op { op: "action", label: T::FxAction, group: 6, fields: &[f("id", T::FxActionId, Kind::Thing), f("label", T::FxActionLabel, Kind::Text), f("outcome", T::FxActionOutcome, Kind::Long), f("needs", T::FxActionNeeds, Kind::Text), f("spends", T::FxActionSpends, Kind::Bool), f("effects", T::FxActionEffects, Kind::Steps), f("remove", T::FxActionRemove, Kind::Bool)] },
     Op { op: "lines", label: T::FxLines, group: 1, fields: &[f("id", T::FxLinesId, Kind::Thing), f("lines", T::FxLinesLines, Kind::Lines), f("every", T::FxLinesEvery, Kind::Number), f("order", T::FxLinesOrder, Kind::Pick(ORDER))] },
-    Op { op: "tile", label: T::FxTile, group: 2, fields: &[f("cell", T::FxTileCell, Kind::Cell), f("tile", T::FxTileTile, Kind::Tile)] },
-    Op { op: "mark", label: T::FxMark, group: 2, fields: &[f("cell", T::FxMarkCell, Kind::Cell), f("kind", T::FxMarkKind, Kind::Pick(MARKS))] },
+    Op { op: "tile", label: T::FxTile, group: 2, fields: &[f("cell", T::FxTileCell, Kind::Cell), f("tile", T::FxTileTile, Kind::Tile), f("to", T::FxTileTo, Kind::Cell)] },
+    Op { op: "mark", label: T::FxMark, group: 2, fields: &[f("cell", T::FxMarkCell, Kind::Cell), f("kind", T::FxMarkKind, Kind::Pick(MARKS)), f("id", T::FxMarkId, Kind::Thing), f("color", T::FxMarkColor, Kind::Text)] },
     Op { op: "clean", label: T::FxClean, group: 2, fields: &[f("cell", T::FxCleanCell, Kind::Cell)] },
-    Op { op: "secret", label: T::FxSecret, group: 2, fields: &[f("cell", T::FxSecretCell, Kind::Cell), f("kind", T::FxSecretKind, Kind::Pick(SECRETS)), f("dc", T::FxSecretDc, Kind::Number), f("note", T::FxSecretNote, Kind::Text)] },
+    Op { op: "secret", label: T::FxSecret, group: 2, fields: &[f("cell", T::FxSecretCell, Kind::Cell), f("kind", T::FxSecretKind, Kind::Pick(SECRETS)), f("dc", T::FxSecretDc, Kind::Number), f("note", T::FxSecretNote, Kind::Text), f("effects", T::FxSecretEffects, Kind::Steps)] },
     Op { op: "exit", label: T::FxExit, group: 2, fields: &[f("cell", T::FxExitCell, Kind::Cell), f("to", T::FxExitTo, Kind::Place), f("label", T::FxExitLabel, Kind::Text), f("remove", T::FxExitRemove, Kind::Bool)] },
-    Op { op: "travel", label: T::FxTravel, group: 2, fields: &[f("to", T::FxTravelTo, Kind::Place), f("name", T::FxTravelName, Kind::Text), f("description", T::FxTravelDescription, Kind::Long)] },
+    Op { op: "travel", label: T::FxTravel, group: 2, fields: &[f("to", T::FxTravelTo, Kind::Place), f("name", T::FxTravelName, Kind::Text), f("description", T::FxTravelDescription, Kind::Long), f("who", T::FxTravelWho, Kind::Heroes)] },
     Op { op: "time", label: T::FxTime, group: 3, fields: &[f("hours", T::FxTimeHours, Kind::Number)] },
     Op { op: "light", label: T::FxLight, group: 3, fields: &[f("light", T::FxLightLight, Kind::Pick(LIGHTS))] },
     Op { op: "weather", label: T::FxWeather, group: 3, fields: &[f("weather", T::FxWeatherWeather, Kind::Pick(WEATHERS))] },
@@ -124,7 +126,7 @@ pub const OPS: &[Op] = &[
     Op { op: "shake", label: T::FxShake, group: 5, fields: &[f("seconds", T::FxShakeSeconds, Kind::Number), f("who", T::FxShakeWho, Kind::Heroes), f("cell", T::FxShakeCell, Kind::Cell), f("radius", T::FxShakeRadius, Kind::Number)] },
     Op { op: "animate", label: T::FxAnimate, group: 5, fields: &[f("id", T::FxAnimateId, Kind::Someone), f("motion", T::FxAnimateMotion, Kind::Pick(MOTIONS)), f("who", T::FxAnimateWho, Kind::Heroes), f("cell", T::FxAnimateCell, Kind::Cell), f("radius", T::FxAnimateRadius, Kind::Number)] },
     Op { op: "say", label: T::FxSay, group: 5, fields: &[f("id", T::FxSayId, Kind::Someone), f("text", T::FxSayText, Kind::Text), f("who", T::FxSayWho, Kind::Heroes), f("cell", T::FxSayCell, Kind::Cell), f("radius", T::FxSayRadius, Kind::Number)] },
-    Op { op: "wait", label: T::FxWait, group: 6, fields: &[f("seconds", T::FxWaitSeconds, Kind::Number)] },
+    Op { op: "wait", label: T::FxWait, group: 6, fields: &[f("seconds", T::FxWaitSeconds, Kind::Number), f("minutes", T::FxWaitMinutes, Kind::Number), f("hours", T::FxWaitHours, Kind::Number)] },
     Op { op: "set", label: T::FxSet, group: 6, fields: &[f("var", T::FxSetVar, Kind::Text), f("value", T::FxSetValue, Kind::Number)] },
     Op { op: "add", label: T::FxAdd, group: 6, fields: &[f("var", T::FxAddVar, Kind::Text), f("value", T::FxAddValue, Kind::Number)] },
     Op { op: "script", label: T::FxScript, group: 6, fields: &[f("id", T::FxScriptId, Kind::Text)] },
@@ -368,8 +370,13 @@ pub fn build(op: &Op, values: &std::collections::HashMap<&'static str, String>) 
             Kind::Cell => {
                 let numbers: Vec<i64> = text.split([',', ' ', ';']).filter_map(|s| s.trim().parse().ok()).collect();
                 if let [x, y, ..] = numbers[..] {
-                    effect["x"] = json!(x);
-                    effect["y"] = json!(y);
+                    // The far corner of a block is a pair of its own; any other cell is x and y.
+                    if field.key == "to" {
+                        effect["to"] = json!([x, y]);
+                    } else {
+                        effect["x"] = json!(x);
+                        effect["y"] = json!(y);
+                    }
                 }
                 continue;
             }
@@ -386,7 +393,11 @@ pub fn build(op: &Op, values: &std::collections::HashMap<&'static str, String>) 
                 effect["choices"] = json!(choices.into_iter().chain(std::iter::once(value)).collect::<Vec<_>>());
             }
         } else if let Some((branch, key)) = field.key.split_once('.') {
-            effect[branch] = json!({ key: value, "effects": [] });
+            // Both halves of a branch, its words and its effects, go into one object.
+            if !effect[branch].is_object() {
+                effect[branch] = json!({ "narration": "", "effects": [] });
+            }
+            effect[branch][key] = value;
         } else {
             effect[field.key] = value;
         }
@@ -476,6 +487,11 @@ mod tests {
         let effect = build(check, &values);
         assert_eq!(effect["dc"], json!(14));
         assert_eq!(effect["success"]["narration"], json!("You leap it."));
+        // Words and effects of one branch go into the same object.
+        let values = [("ability", "dex".to_string()), ("success.narration", "Over.".to_string()), ("success.effects", r#"[{"op":"xp","amount":5}]"#.to_string())].into_iter().collect();
+        let effect = build(check, &values);
+        assert_eq!(effect["success"]["narration"], json!("Over."));
+        assert_eq!(effect["success"]["effects"][0]["op"], json!("xp"));
         let lines = op("lines").unwrap();
         let values = [("id", "guard".to_string()), ("lines", "Halt!\nWho goes there?".to_string())].into_iter().collect();
         assert_eq!(build(lines, &values)["lines"], json!(["Halt!", "Who goes there?"]));
