@@ -125,18 +125,22 @@ impl World {
     /// Nothing where the place is safe, where the master already set something hostile, or
     /// where it wrote nothing that could come.
     pub fn wander(&mut self, rng: &mut Rng) -> Option<Wandered> {
-        self.wander_in(rng, false)
+        self.wander_in(rng, None)
     }
 
     /// What met the party on a journey, now that it has come where it was going: one of
     /// those who wander this land, already drawn, or one of its happenings. `None` when the
     /// land has nothing written that could come.
-    pub fn meet_on_road(&mut self, rng: &mut Rng) -> Option<Wandered> {
+    /// When the place gone to has no one drawn who could come, the land the party set out
+    /// from (`from`) sends one of its own: what met it on the road is never lost.
+    pub fn meet_on_road(&mut self, rng: &mut Rng, from: &str) -> Option<Wandered> {
         self.road_trouble = false;
-        self.wander_in(rng, true)
+        let road: Vec<crate::model::Wanderer> = self.locations.get(from).map(|l| l.wanderers.clone()).unwrap_or_default();
+        self.wander_in(rng, Some(road))
     }
 
-    fn wander_in(&mut self, rng: &mut Rng, forced: bool) -> Option<Wandered> {
+    fn wander_in(&mut self, rng: &mut Rng, road: Option<Vec<crate::model::Wanderer>>) -> Option<Wandered> {
+        let forced = road.is_some();
         if self.fight_in(&self.current) || self.party.is_empty() {
             return None;
         }
@@ -144,7 +148,9 @@ impl World {
         let here = self.current.clone();
         let (px, py) = self.player.cell();
         let place = self.locations.get(&here)?;
-        if (place.danger == 0 && !forced) || place.creatures.iter().any(|c| c.attitude == Attitude::Hostile) {
+        // What met the party on the road comes even where a foe already waits: the two
+        // fight together.
+        if !forced && (place.danger == 0 || place.creatures.iter().any(|c| c.attitude == Attitude::Hostile)) {
             return None;
         }
         let chance = place.danger.min(5) as u32 * if night { 10 } else { 5 };
@@ -153,7 +159,10 @@ impl World {
         }
         // One in three is not a fight, while the master's lines last. What met the party on
         // the road is one already drawn: there is no asking the master for it now.
-        let comers: Vec<crate::model::Wanderer> = place.wanderers.iter().filter(|c| !forced || self.sprites.contains_key(&c.sprite)).cloned().collect();
+        let mut comers: Vec<crate::model::Wanderer> = place.wanderers.iter().filter(|c| !forced || self.sprites.contains_key(&c.sprite)).cloned().collect();
+        if comers.is_empty() && place.finds.is_empty() {
+            comers = road.unwrap_or_default().into_iter().filter(|c| self.sprites.contains_key(&c.sprite)).collect();
+        }
         if !place.finds.is_empty() && (comers.is_empty() || rng.die(3) == 1) {
             let place = self.locations.get_mut(&here)?;
             return Some(Wandered::Find(place.finds.remove(0)));

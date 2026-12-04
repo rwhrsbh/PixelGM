@@ -885,13 +885,14 @@ impl World {
 
     /// Moves the party through an exit into a place that is already drawn.
     pub fn travel(&mut self, to: &str) {
-        let (x, y) = self.arrival_cell(to, &self.current.clone());
+        let from = self.current.clone();
+        let (x, y) = self.arrival_cell(to, &from);
         self.current = to.to_string();
         self.player = Player::in_cell(x, y);
         self.happened.push(("enter".to_string(), to.to_string()));
         // What met the party on the way comes upon it here.
         if self.road_trouble {
-            match self.meet_on_road(&mut rules::Rng::from_clock()) {
+            match self.meet_on_road(&mut rules::Rng::from_clock(), &from) {
                 Some(crate::living::Wandered::Find(what)) => self.story.say(crate::story::Speaker::Master, &what),
                 _ => {}
             }

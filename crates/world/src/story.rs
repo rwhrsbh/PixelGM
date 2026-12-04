@@ -1673,6 +1673,11 @@ impl World {
                             hero.death = Default::default();
                         }
                         let name = hero.name.clone();
+                        // Within the table's limits one grant may not skip levels; the master
+                        // is told how much was given.
+                        if *xp > xp_cap {
+                            notes.push(format!("hero: {name} was given {xp_cap} experience of the {xp} asked: the table's limits allow no more at once"));
+                        }
                         let ups = if *xp > 0 { hero.gain_xp((*xp).min(xp_cap) as u32) } else { Vec::new() };
                         self.level_ups.extend(ups.into_iter().map(|u| (name.clone(), u)));
                         // A fight going on fights with the hero as it is now.
