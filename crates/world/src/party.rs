@@ -428,6 +428,8 @@ impl World {
             Some(Attitude::Hostile) if check.ability == Ability::Cha => Edge::Disadvantage,
             _ => Edge::Plain,
         };
+        // What it thinks of the party, two to a step, for talking it round.
+        let swayed = rival_creature.filter(|_| check.ability == Ability::Cha).map_or(0, |c| c.regard.clamp(-3, 3) as i32 * 2);
         let rival = rival_creature.map(|c| self.combatant_for(c));
         let difficulty = match &rival {
             Some(rival) => Roll::d20(rng, rival.saves[check.ability as usize], Edge::Plain).total() + 1,
@@ -452,6 +454,7 @@ impl World {
                 if tired {
                     roll.bonus -= 2;
                 }
+                roll.bonus += swayed;
                 // Inspiration is spent on a roll that fails, for a second one.
                 if !b.fails && hero.inspiration && roll.total() < difficulty {
                     inspired.push(*i);
@@ -459,6 +462,7 @@ impl World {
                     if tired {
                         roll.bonus -= 2;
                     }
+                    roll.bonus += swayed;
                 }
                 (hero.name.clone(), roll)
             })
@@ -596,8 +600,14 @@ impl World {
         self.here().creatures.iter().filter(|c| c.attitude == Attitude::Hostile)
     }
 
+    /// How near the hostile must be to notice the party: right beside it, while it hides.
+    pub fn notice_cells(&self, cells: u32) -> u32 {
+        if self.hidden { cells.min(1) } else { cells }
+    }
+
     /// A hostile creature that has noticed the party: one within `cells` of it.
     pub fn hostile_near(&self, cells: u32) -> bool {
+        let cells = self.notice_cells(cells);
         let (px, py) = self.player.cell();
         !self.party.is_empty() && self.hostiles().any(|c| rules::combat::distance((c.x as i32, c.y as i32), (px, py)) <= cells)
     }
@@ -909,6 +919,13 @@ impl World {
         }
         combatants.extend(enemies);
         self.fight = Some(Encounter::start(combatants, rng).0);
+        // Struck from hiding, the other side is caught unawares; the party is seen now.
+        if self.hidden {
+            self.hidden = false;
+            if let Some(fight) = self.fight.as_mut() {
+                fight.surprise(Side::Enemy);
+            }
+        }
         self.fight_place = self.current.clone();
         true
     }
@@ -1973,6 +1990,28 @@ mod tests {
             met += w.road_trouble as u32;
         }
         assert!(met > 20, "{met}");
+    }
+
+    #[test]
+    fn a_hidden_party_is_noticed_only_up_close_and_strikes_first() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "attitude", "id": "cat", "attitude": "hostile" }, { "op": "hide" }]));
+        assert!(w.hidden);
+        assert!(w.hostile_near(99) == w.hostile_near(1), "only right beside it");
+        assert!(w.start_fight(Rng::seeded(2)));
+        assert!(!w.hidden, "seen once the fight is on");
+        let fight = w.fight.as_ref().unwrap();
+        let cat = &fight.combatants[fight.index_of("cat").unwrap()];
+        assert!(cat.surprised || (fight.actor().id == "cat" && !cat.action_left));
+    }
+
+    #[test]
+    fn what_a_creature_thinks_of_the_party_sways_talk_and_prices() {
+        let mut w = world();
+        apply(&mut w, json!([{ "op": "attitude", "id": "cat", "regard": 3 }, { "op": "check", "ability": "cha", "dc": 10, "vs": "cat" }]));
+        assert_eq!(w.here().creatures.iter().find(|c| c.id == "cat").unwrap().regard, 3);
+        let plain = w.party[0].check_bonus(Ability::Cha, None);
+        assert_eq!(w.roll_check(&mut Rng::seeded(2)).unwrap().roll.bonus, plain + 6);
     }
 
     #[test]

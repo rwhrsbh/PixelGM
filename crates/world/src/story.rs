@@ -81,7 +81,19 @@ pub enum Effect {
         #[serde(default)]
         name: String,
     },
-    Attitude { id: String, attitude: Attitude },
+    Attitude {
+        id: String,
+        #[serde(default)]
+        attitude: Option<Attitude>,
+        /// What it thinks of the party from now on, -3 to 3.
+        #[serde(default, deserialize_with = "lenient_opt")]
+        regard: Option<i64>,
+    },
+    /// The party moves unseen, or is seen again ("remove").
+    Hide {
+        #[serde(default)]
+        remove: bool,
+    },
     Move {
         id: String,
         #[serde(deserialize_with = "lenient_int")]
@@ -1733,6 +1745,10 @@ impl World {
                     }
                     continue;
                 }
+                Effect::Hide { remove } => {
+                    self.hidden = !*remove;
+                    continue;
+                }
                 Effect::Exhaustion { who, change } => {
                     let heroes: Vec<usize> = if who.is_empty() { doers.clone() } else { who.iter().flat_map(|w| heroes_named(&slug(w))).collect() };
                     for i in heroes {
@@ -1838,10 +1854,17 @@ impl World {
                         notes.push(format!("describe: nothing called '{id}' is here"));
                     }
                 }
-                Effect::Attitude { id, attitude } => {
+                Effect::Attitude { id, attitude, regard } => {
                     let id = resolve(id);
                     match location.creatures.iter_mut().find(|c| c.id == id) {
-                        Some(c) => c.attitude = *attitude,
+                        Some(c) => {
+                            if let Some(attitude) = attitude {
+                                c.attitude = *attitude;
+                            }
+                            if let Some(regard) = regard {
+                                c.regard = (*regard).clamp(-3, 3) as i8;
+                            }
+                        }
                         None => notes.push(format!("attitude: no creature called '{id}' is here")),
                     }
                 }
@@ -1922,7 +1945,7 @@ impl World {
                         let side = (*size).clamp(1, 3) as usize;
                         let free = |(cx, cy): (usize, usize)| (0..side).all(|dx| (0..side).all(|dy| !location.blocked((cx + dx) as i32, (cy + dy) as i32, tiles) && location.exit_at(cx + dx, cy + dy).is_none()));
                         if let Some((cx, cy)) = nearest(wanted, free) {
-                            location.creatures.push(Creature { id, name, description: description.trim().to_string(), x: cx, y: cy, sprite, attitude: *attitude, actions: prepared, monster: monster.as_deref().map(|m| m.trim().to_lowercase().replace([' ', '_'], "-")).filter(|m| !m.is_empty()), stats: stats.clone(), count: (*count).clamp(0, 8) as u8, mustered: false, stock: crate::build::stock_of(shop), wares: Vec::new(), shop_day: 0, haggle: 0, markup: 0, haggled: false, lines: Vec::new(), every: 0, random_lines: false, said: 0, size: (*size).clamp(1, 3) as u8, faction: slug(faction), hurt: 0 });
+                            location.creatures.push(Creature { id, name, description: description.trim().to_string(), x: cx, y: cy, sprite, attitude: *attitude, actions: prepared, monster: monster.as_deref().map(|m| m.trim().to_lowercase().replace([' ', '_'], "-")).filter(|m| !m.is_empty()), stats: stats.clone(), count: (*count).clamp(0, 8) as u8, mustered: false, stock: crate::build::stock_of(shop), wares: Vec::new(), shop_day: 0, haggle: 0, regard: 0, markup: 0, haggled: false, lines: Vec::new(), every: 0, random_lines: false, said: 0, size: (*size).clamp(1, 3) as u8, faction: slug(faction), hurt: 0 });
                         }
                     } else {
                         let chest = (!contents.is_empty() || *lock > 0 || !key.trim().is_empty()).then(|| crate::model::Chest { items: contents.iter().filter_map(ThingDraft::item).collect(), lock: (*lock).clamp(0, 30) as i32, key: key.trim().to_string(), open: false });
@@ -2194,7 +2217,7 @@ impl World {
                         None => notes.push(format!("lines: no creature called '{id}' is here")),
                     }
                 }
-                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Hero { .. } | Effect::Item { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
+                Effect::Kill { .. } | Effect::Check { .. } | Effect::Damage { .. } | Effect::Heal { .. } | Effect::Xp { .. } | Effect::Fight { .. } | Effect::Deed { .. } | Effect::Revive { .. } | Effect::Seize { .. } | Effect::Status { .. } | Effect::Exhaustion { .. } | Effect::Hero { .. } | Effect::Item { .. } | Effect::Hide { .. } | Effect::Rest { .. } | Effect::Peace | Effect::TileAction { .. } => {}
                 Effect::Wait { .. } | Effect::Set { .. } | Effect::Add { .. } | Effect::If { .. } | Effect::Random { .. } | Effect::Repeat { .. } | Effect::Script { .. } | Effect::Define { .. } => {}
             }
         }

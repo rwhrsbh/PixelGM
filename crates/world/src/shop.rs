@@ -61,7 +61,7 @@ impl World {
     }
 
     fn asking(&self, keeper: &Creature, item: &Item) -> u32 {
-        (World::worth(item) as i64 * (100 + keeper.haggle as i64 + keeper.markup as i64 + self.standing_markup(keeper)) / 100).max(1) as u32
+        (World::worth(item) as i64 * (100 + keeper.haggle as i64 + keeper.markup as i64 - keeper.regard as i64 * 5 + self.standing_markup(keeper)) / 100).max(1) as u32
     }
 
     /// How the keeper's regard for the party moves prices, in hundredths.
@@ -75,7 +75,7 @@ impl World {
     pub fn offer(&self, id: &str, item: &Item) -> Option<u32> {
         let keeper = self.keeper(id)?;
         let worth = World::worth(item);
-        (worth > 0).then(|| ((worth as i64 * (100 - keeper.haggle as i64 - keeper.markup as i64 - self.standing_markup(keeper)).max(10) / 200).max(1)) as u32)
+        (worth > 0).then(|| ((worth as i64 * (100 - keeper.haggle as i64 - keeper.markup as i64 + keeper.regard as i64 * 5 - self.standing_markup(keeper)).max(10) / 200).max(1)) as u32)
     }
 
     /// A hero buys one of the ware at place `n`. Gives the name of what was bought.
